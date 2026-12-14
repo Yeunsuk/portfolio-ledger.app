@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('입금·환전', 'cash', ~{::section})}">
+<body>
+<section>
+  <p class="empty" th:if="${flows.isEmpty() and report.exchanges().isEmpty()}">아직 기록이 없습니다.
+    나무증권 거래내역을 <a th:href="@{/import}">가져오면</a> 입금, 환전, 예탁금이용료가 나타납니다.</p>
+  <th:block th:unless="${flows.isEmpty() and report.exchanges().isEmpty()}">
+    <p class="hint" th:if="${fxRate}">현재 환율: [[${@fmt.rate(fxRate.rate())}]] ([[${fxRate.date()}]]) <a th:href="@{/settings}">변경</a></p>
+    <p class="notice" th:unless="${fxRate}">현재 환율이 없어 환전 손익을 계산하지 못합니다. <a th:href="@{/settings}">환율 입력</a></p>
+    <dl class="tiles">
+      <div><dt>누적 입금</dt><dd th:text="${@fmt.money(report.deposits())}"></dd></div>
+      <div><dt>환전 손익</dt><dd th:text="${@fmt.signed(report.exchangeGain())}" th:classappend="${@fmt.tone(report.exchangeGain())}"></dd></div>
+      <div><dt>예탁금이용료 (세후)</dt><dd th:text="${@fmt.money(report.interest())}"></dd></div>
+    </dl>
+    <div class="cards">
+      <article th:unless="${report.exchanges().isEmpty()}">
+        <h2>환전</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>날짜</th><th class="num">원화</th><th class="num">달러</th><th class="num">환전 환율</th><th class="num">손익</th></tr></thead>
+          <tbody>
+          <tr th:each="e : ${report.exchanges()}">
+            <td class="nowrap" th:text="${e.flow().date()}"></td>
+            <td class="num" th:text="${@fmt.amount(e.flow().amountKrw(), 'KRW')}"></td>
+            <td class="num" th:text="${@fmt.amount(e.flow().usd(), 'USD')}"></td>
+            <td class="num" th:text="${@fmt.rate(e.rate())}"></td>
+            <td class="num" th:text="${@fmt.signed(e.gain())}" th:classappend="${@fmt.tone(e.gain())}"></td>
+          </tr>
+          </tbody>
+        </table></div>
+        <p class="hint">손익은 받은 달러를 지금 환율로 바꾼 금액에서 환전에 쓴 원화를 뺀 값입니다.
+          이 달러로 산 종목의 환차손익에 이미 들어 있으므로 총손익에는 더하지 않습니다.</p>
+      </article>
+      <article th:unless="${flows.isEmpty()}">
+        <h2>입금과 예탁금이용료</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>날짜</th><th>종류</th><th class="num">금액</th><th class="num">세금</th></tr></thead>
+          <tbody>
+          <tr th:each="f : ${flows}">
+            <td class="nowrap" th:text="${f.date()}"></td>
+            <td th:text="${@fmt.cashFlowType(f.type())}"></td>
+            <td class="num" th:text="${@fmt.amount(f.amountKrw(), 'KRW')}"></td>
+            <td class="num" th:text="${f.type().name() == 'INTEREST' ? @fmt.amount(f.taxKrw(), 'KRW') : ''}"></td>
+          </tr>
+          </tbody>
+        </table></div>
+        <p class="hint">예탁금이용료는 증권사가 예수금에 붙여 주는 이자라 수익으로 보고 총손익에 더합니다.</p>
+      </article>
+    </div>
+  </th:block>
+</section>
+</body>
+</html>

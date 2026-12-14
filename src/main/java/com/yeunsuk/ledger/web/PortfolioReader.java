@@ -1,15 +1,19 @@
 package com.yeunsuk.ledger.web;
 
+import com.yeunsuk.ledger.core.calc.CashFlowAnalyzer;
 import com.yeunsuk.ledger.core.calc.DividendAnalyzer;
 import com.yeunsuk.ledger.core.calc.PortfolioCalculator;
+import com.yeunsuk.ledger.core.model.CashReport;
 import com.yeunsuk.ledger.core.model.Holding;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
 import com.yeunsuk.ledger.core.model.LedgerException;
+import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.MarketQuotes;
 import com.yeunsuk.ledger.core.model.Portfolio;
 import com.yeunsuk.ledger.core.model.Position;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.port.AccountRepository;
+import com.yeunsuk.ledger.core.port.CashFlowRepository;
 import com.yeunsuk.ledger.core.port.MarketQuotesProvider;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
 import java.time.LocalDate;
@@ -22,13 +26,17 @@ class PortfolioReader {
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
+    private final CashFlowRepository cashFlows;
     private final MarketQuotesProvider market;
+    private final CashFlowAnalyzer cashFlowAnalyzer = new CashFlowAnalyzer();
     private final PortfolioCalculator calculator = new PortfolioCalculator();
     private final DividendAnalyzer dividendAnalyzer = new DividendAnalyzer();
 
-    PortfolioReader(AccountRepository accounts, TransactionRepository transactions, MarketQuotesProvider market) {
+    PortfolioReader(AccountRepository accounts, TransactionRepository transactions, CashFlowRepository cashFlows,
+            MarketQuotesProvider market) {
         this.accounts = accounts;
         this.transactions = transactions;
+        this.cashFlows = cashFlows;
         this.market = market;
     }
 
@@ -41,7 +49,13 @@ class PortfolioReader {
                 .map(Position::holding)
                 .toList();
         LocalDate today = LocalDate.now();
-        return new PortfolioView(portfolio, dividendAnalyzer.analyze(ledger, holdings, today), quotes, today);
+        return new PortfolioView(portfolio, dividendAnalyzer.analyze(ledger, holdings, today),
+                cashReport(), quotes, today);
+    }
+
+    CashReport cashReport() {
+        return cashFlowAnalyzer.analyze(
+                cashFlows.findAll(), market.current().snapshot().fxRateOf(Market.US.currency()));
     }
 
     /** 현재가를 입력할 종목. 원장이 모순되어 보유분을 계산할 수 없으면 거래한 적이 있는 종목 전부. */

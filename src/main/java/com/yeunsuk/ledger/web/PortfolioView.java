@@ -1,6 +1,7 @@
 package com.yeunsuk.ledger.web;
 
 import com.yeunsuk.ledger.core.model.Account;
+import com.yeunsuk.ledger.core.model.CashReport;
 import com.yeunsuk.ledger.core.model.DividendReport;
 import com.yeunsuk.ledger.core.model.DividendSummary;
 import com.yeunsuk.ledger.core.model.FxRate;
@@ -22,7 +23,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /** 화면 하나를 그리는 데 쓰는 계산 결과. */
-record PortfolioView(Portfolio portfolio, DividendReport dividends, MarketQuotes quotes, LocalDate today) {
+record PortfolioView(Portfolio portfolio, DividendReport dividends, CashReport cash, MarketQuotes quotes, LocalDate today) {
 
     /** 보유 현황 표의 한 줄. weight는 보유분이 없으면 빈 값. */
     record Row(Account account, Position position, Optional<BigDecimal> weight) {
@@ -49,6 +50,16 @@ record PortfolioView(Portfolio portfolio, DividendReport dividends, MarketQuotes
 
     /** 비중 한 조각. */
     record Share(String name, Money value, BigDecimal weight) {
+    }
+
+    /** 종목 손익에 예탁금이용료를 더한 총손익. */
+    Optional<Money> totalProfit() {
+        return portfolio.total().totalProfit().map(profit -> profit.plus(cash.interest()));
+    }
+
+    Optional<BigDecimal> returnRate() {
+        Money principal = portfolio.total().investedPrincipal();
+        return principal.isZero() ? Optional.empty() : totalProfit().map(profit -> profit.ratioTo(principal));
     }
 
     /** 모든 보유 종목의 시세를 알면 평가액, 하나라도 모르면 원가로 비중을 구한다. */

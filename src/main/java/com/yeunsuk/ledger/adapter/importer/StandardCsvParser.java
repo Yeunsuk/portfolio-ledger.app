@@ -4,18 +4,8 @@ import com.yeunsuk.ledger.adapter.input.TransactionText;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.port.FxRateLookup;
-import java.io.IOException;
-import java.io.StringReader;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.stereotype.Component;
 
@@ -28,30 +18,16 @@ class StandardCsvParser {
     private static final Set<String> REQUIRED = Set.of("tradeDate", "type", "symbol", "market", "quantity", "amount");
     private static final Set<String> OPTIONAL = Set.of("currency", "price", "fee", "tax", "fxRate", "memo");
 
-    private static final CSVFormat FORMAT = CSVFormat.DEFAULT.builder()
-            .setHeader()
-            .setSkipHeaderRecord(true)
-            .setTrim(true)
-            .get();
-
     private final FxRateLookup fxRates;
 
     StandardCsvParser(FxRateLookup fxRates) {
         this.fxRates = fxRates;
     }
 
-    List<ImportRow> parse(long accountId, byte[] content) {
-        try (CSVParser parser = CSVParser.parse(new StringReader(decode(content)), FORMAT)) {
-            requireKnownColumns(parser.getHeaderNames());
-            SourceKeyGenerator sourceKeys = new SourceKeyGenerator();
-            List<ImportRow> rows = new ArrayList<>();
-            for (CSVRecord record : parser) {
-                rows.add(parseRow(accountId, record, sourceKeys));
-            }
-            return rows;
-        } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
-            throw new ImportFormatException("CSV 파일을 읽을 수 없습니다: " + e.getMessage(), e);
-        }
+    List<ImportRow> parse(long accountId, CsvFile file) {
+        requireKnownColumns(file);
+        SourceKeyGenerator sourceKeys = new SourceKeyGenerator();
+        return file.records().stream().map(record -> parseRow(accountId, record, sourceKeys)).toList();
     }
 
     private ImportRow parseRow(long accountId, CSVRecord record, SourceKeyGenerator sourceKeys) {
@@ -62,7 +38,7 @@ class StandardCsvParser {
             }
             return ImportRow.parsed(record.getRecordNumber(), toTransaction(accountId, record, sourceKeys), raw);
         } catch (IllegalArgumentException e) {
-            return ImportRow.unknown(record.getRecordNumber(), e.getMessage(), raw);
+            return ImportRow.unknown(record.getRecordNumber(), e, raw);
         }
     }
 
@@ -72,7 +48,7 @@ class StandardCsvParser {
                 value(record, "quantity"), value(record, "price"), value(record, "amount"), value(record, "fee"),
                 value(record, "tax"), value(record, "fxRate"), value(record, "memo"));
         Transaction transaction = text.toTransaction(0, accountId, TransactionSource.FILE, "", fxRates);
-        return transaction.withSourceKey(sourceKeys.next(transaction));
+        return transaction.withSourceKey(sourceKeys.next(transaction, transaction.symbol()));
     }
 
     private static String value(CSVRecord record, String column) {
@@ -80,27 +56,13 @@ class StandardCsvParser {
     }
 
     /** 열 이름을 잘못 쓰면 수수료 같은 값이 조용히 빠지므로 모르는 열도 거부한다. */
-    private static void requireKnownColumns(List<String> header) {
-        List<String> missing = REQUIRED.stream().filter(column -> !header.contains(column)).sorted().toList();
-        if (!missing.isEmpty()) {
-            throw new ImportFormatException("필수 열이 없습니다: " + String.join(", ", missing));
-        }
-        List<String> unknown = header.stream()
+    private static void requireKnownColumns(CsvFile file) {
+        file.requireColumns(REQUIRED);
+        List<String> unknown = file.header().stream()
                 .filter(column -> !REQUIRED.contains(column) && !OPTIONAL.contains(column))
                 .toList();
         if (!unknown.isEmpty()) {
             throw new ImportFormatException("알 수 없는 열이 있습니다: " + String.join(", ", unknown));
         }
-    }
-
-    /** UTF-8이 아니면 한국어 엑셀이 저장하는 CP949로 읽는다. */
-    private static String decode(byte[] content) {
-        String text;
-        try {
-            text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
-        } catch (CharacterCodingException e) {
-            text = new String(content, Charset.forName("MS949"));
-        }
-        return text.startsWith("﻿") ? text.substring(1) : text;
     }
 }

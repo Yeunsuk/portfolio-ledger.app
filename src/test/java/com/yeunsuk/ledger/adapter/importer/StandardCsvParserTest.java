@@ -98,9 +98,9 @@ class StandardCsvParserTest {
     void 엑셀이_저장한_BOM_UTF8과_CP949를_읽는다() {
         String csv = HEADER + "2025-01-02,BUY,JNJ,US,USD,1,50,50,0,0,1300,첫 매수";
 
-        assertThat(parser.parse(1, ("﻿" + csv).getBytes(StandardCharsets.UTF_8)).getFirst().transaction().memo())
+        assertThat(parser.parse(1, CsvFile.read(("﻿" + csv).getBytes(StandardCharsets.UTF_8))).getFirst().transaction().memo())
                 .isEqualTo("첫 매수");
-        assertThat(parser.parse(1, csv.getBytes(Charset.forName("MS949"))).getFirst().transaction().memo())
+        assertThat(parser.parse(1, CsvFile.read(csv.getBytes(Charset.forName("MS949")))).getFirst().transaction().memo())
                 .isEqualTo("첫 매수");
     }
 
@@ -112,6 +112,6 @@ class StandardCsvParserTest {
     }
 
     private List<ImportRow> parse(String csv) {
-        return parser.parse(1, csv.getBytes(StandardCharsets.UTF_8));
+        return parser.parse(1, CsvFile.read(csv.getBytes(StandardCharsets.UTF_8)));
     }
 }

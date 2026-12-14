@@ -4,22 +4,23 @@
 <section>
   <form class="filters" method="post" enctype="multipart/form-data" th:action="@{/import}">
     <label th:replace="~{fragments :: accountSelect(${accountId})}"></label>
-    <label>표준 CSV 파일 <input type="file" name="file" accept=".csv,text/csv" required></label>
+    <label>거래내역 CSV 파일 <input type="file" name="file" accept=".csv,text/csv" required></label>
     <button>미리보기</button>
   </form>
-  <p class="hint">첫 줄에 tradeDate, type, symbol, market, quantity, amount 열이 있어야 합니다.
+  <p class="hint">나무증권에서 내보낸 거래내역 CSV를 그대로 올리거나, 아래 표준 CSV를 올립니다. 형식은 자동으로 구분합니다.</p>
+  <p class="hint">표준 CSV: 첫 줄에 tradeDate, type, symbol, market, quantity, amount 열이 있어야 합니다.
     price, fee, tax, fxRate, currency, memo 열은 필요할 때 넣습니다. 미국 종목의 fxRate를 비우면 <a th:href="@{/settings}">설정</a>의 환율 표에서 거래일 환율을 찾습니다. 원본 파일은 저장하지 않습니다.</p>
   <h2>최근 가져오기</h2>
   <p class="empty" th:if="${batches.isEmpty()}">가져온 파일이 없습니다.</p>
   <div class="scroll" th:unless="${batches.isEmpty()}"><table>
-    <thead><tr><th>시각</th><th>파일</th><th class="num">저장한 거래</th><th></th></tr></thead>
+    <thead><tr><th>시각</th><th>파일</th><th class="num">저장한 건수</th><th></th></tr></thead>
     <tbody>
     <tr th:each="batch : ${batches}">
       <td class="nowrap" th:text="${@fmt.dateTime(batch.importedAt())}"></td>
       <td th:text="${batch.fileName()}"></td>
       <td class="num" th:text="|${batch.transactionCount()}건|"></td>
       <td><form class="inline" method="post" th:action="@{/import/{id}/undo(id=${batch.id()})}"
-                data-confirm="이 파일로 가져온 거래를 모두 삭제할까요? 가져온 뒤 고친 거래도 삭제됩니다.">
+                data-confirm="이 파일로 가져온 거래와 입금·환전 기록을 모두 삭제할까요? 가져온 뒤 고친 거래도 삭제됩니다.">
         <button class="link">되돌리기</button></form></td>
     </tr>
     </tbody>

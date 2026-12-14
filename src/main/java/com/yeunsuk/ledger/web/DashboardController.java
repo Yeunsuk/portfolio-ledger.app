@@ -21,6 +21,9 @@ class DashboardController {
         ChartData charts = new ChartData(view);
         model.addAttribute("empty", view.rows().isEmpty());
         model.addAttribute("total", view.portfolio().total());
+        model.addAttribute("totalProfit", view.totalProfit());
+        model.addAttribute("returnRate", view.returnRate());
+        model.addAttribute("cash", view.cash());
         model.addAttribute("dividends", view.dividends());
         model.addAttribute("unpriced", view.unpricedSymbols());
         model.addAttribute("priceAsOf", view.priceAsOf().orElse(null));

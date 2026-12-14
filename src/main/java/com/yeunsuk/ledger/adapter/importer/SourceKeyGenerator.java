@@ -1,5 +1,6 @@
 package com.yeunsuk.ledger.adapter.importer;
 
+import com.yeunsuk.ledger.core.model.CashFlow;
 import com.yeunsuk.ledger.core.model.Transaction;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +18,7 @@ class SourceKeyGenerator {
 
     private final Map<String, Integer> occurrences = new HashMap<>();
 
-    String next(Transaction transaction) {
+    String next(Transaction transaction, String code) {
         // 수수료·세금 조정은 amount가 항상 0이라 실제 금액으로 구분한다
         BigDecimal identifyingAmount = switch (transaction.type()) {
             case FEE -> transaction.fee();
@@ -25,8 +26,17 @@ class SourceKeyGenerator {
             default -> transaction.amount();
         };
         String content = String.join("\n", Long.toString(transaction.accountId()),
-                transaction.tradeDate().toString(), transaction.type().name(), transaction.symbol(),
+                transaction.tradeDate().toString(), transaction.type().name(), code,
                 canonical(transaction.quantity()), canonical(identifyingAmount));
+        return key(content);
+    }
+
+    String next(CashFlow flow) {
+        return key(String.join("\n", Long.toString(flow.accountId()), flow.date().toString(),
+                "CASH_" + flow.type().name(), canonical(flow.amountKrw()), canonical(flow.usd())));
+    }
+
+    private String key(String content) {
         int occurrence = occurrences.merge(content, 1, Integer::sum);
         return sha256(content + "\n" + occurrence);
     }

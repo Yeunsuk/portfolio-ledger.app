@@ -40,7 +40,7 @@ class WebTest {
     private AccountRepository accounts;
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/holdings", "/dividends", "/transactions", "/transactions/new", "/import", "/settings"})
+    @ValueSource(strings = {"/", "/holdings", "/dividends", "/transactions", "/transactions/new", "/import", "/settings", "/cash"})
     void 거래가_없어도_화면이_열린다(String path) throws Exception {
         assertThat(page(path)).contains("<main>").doesNotContain("th:");
     }
@@ -181,6 +181,78 @@ class WebTest {
         assertThat(undo.find()).isTrue();
         mvc.perform(post(undo.group())).andExpect(redirectedUrl("/import"));
         assertThat(transactions.findAll()).isEmpty();
+    }
+
+    @Test
+    void 나무_파일은_모자란_티커와_환율을_채워서_가져온다() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        upload("""
+                거래일자,종목한글명,종목코드,거래수량,거래단가,거래금액,정산금액,거래발생수수료,세금합계,상대고객성명,적요코드한글약명,실거래일자
+                20240314,가짜 ETF,US0000000010,0,0,4.25,4.25,0,0,,외화배당금입금,20240314
+                20240304,,,0,0,700000,700000,0,0,홍길동,이체입금,20240304
+                """, session);
+        String before = preview(session);
+        assertThat(before).contains("모자란 정보 채우기", "가짜 ETF 티커", "신규 1건", "입금").doesNotContain("홍길동");
+
+        mvc.perform(post("/import/missing").session(session).param("token", token(before))
+                .param("ticker.US0000000010", "fake").param("fx.2024-03-14", "천원"));
+        assertThat(preview(session)).contains("모자란 정보 채우기"); // 하나라도 틀리면 저장하지 않는다
+
+        mvc.perform(post("/import/missing").session(session).param("token", token(before))
+                .param("ticker.US0000000010", "fake").param("fx.2024-03-14", "1,310"));
+        String after = preview(session);
+        assertThat(after).contains("신규 2건 저장", "FAKE").doesNotContain("모자란 정보 채우기");
+
+        mvc.perform(post("/import/confirm").session(session).param("token", token(after)))
+                .andExpect(redirectedUrl("/import"));
+        assertThat(transactions.findAll()).singleElement().satisfies(saved -> {
+            assertThat(saved.symbol()).isEqualTo("FAKE");
+            assertThat(saved.fxRate()).isEqualByComparingTo("1310");
+        });
+    }
+
+    @Test
+    void 이용료는_총손익에_더하고_환전_손익은_따로_보여준다() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        upload("""
+                거래일자,종목한글명,종목코드,거래수량,거래단가,거래금액,정산금액,거래발생수수료,세금합계,상대고객성명,적요코드한글약명,실거래일자
+                20240415,,,0,0,300,260,0,40,,예탁금이용료,20240414
+                20240305,가짜전자,000010,3,1000,3000,3010,10,0,,코스피매수,20240305
+                20240304,,,0,0,130000,100,0,0,,외화매수,20240304
+                20240304,,,0,0,700000,700000,0,0,,이체입금,20240304
+                """, session);
+        mvc.perform(post("/import/confirm").session(session).param("token", token(preview(session))));
+
+        assertThat(page("/cash")).contains("700,000원", "260원", "1,300.00원", "현재 환율이 없어");
+        saveFx("2025-03-01", "1450");
+        savePrices("2025-03-01", "price.KR.000010", "1100");
+
+        // 100달러 × 1,450 − 130,000
+        assertThat(page("/cash")).contains("+15,000원");
+        // 평가손익 3,300 − 3,010 + 이용료 260
+        assertThat(page("/")).contains("+550원", "+15,000원").doesNotContain("+15,550원");
+
+        upload("""
+                거래일자,종목한글명,종목코드,거래수량,거래단가,거래금액,정산금액,거래발생수수료,세금합계,상대고객성명,적요코드한글약명,실거래일자
+                20240304,,,0,0,700000,700000,0,0,,이체입금,20240304
+                """, session);
+        assertThat(preview(session)).contains("중복 1건");
+
+        Matcher undo = Pattern.compile("/import/\\d+/undo").matcher(page("/import"));
+        assertThat(undo.find()).isTrue();
+        mvc.perform(post(undo.group()));
+        assertThat(page("/cash")).contains("아직 기록이 없습니다");
+    }
+
+    private String preview(MockHttpSession session) throws Exception {
+        return mvc.perform(get("/import/preview").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private static String token(String preview) {
+        Matcher token = Pattern.compile("name=\"token\" value=\"([^\"]+)\"").matcher(preview);
+        assertThat(token.find()).isTrue();
+        return token.group(1);
     }
 
     @Test

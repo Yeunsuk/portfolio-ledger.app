@@ -9,7 +9,7 @@
 <p class="hint" th:fragment="asOf" th:if="${priceAsOf != null or !fxRates.isEmpty()}">
   기준:
   <span th:if="${priceAsOf}" th:text="|시세 ${priceAsOf}|"></span>
-  <span th:each="rate : ${fxRates}" th:text="|· 환율 ${@fmt.rate(rate.rate())} (${rate.date()})|"></span>
+  <span th:each="rate : ${fxRates}" th:text="|${priceAsOf == null ? '' : '· '}환율 ${@fmt.rate(rate.rate())} (${rate.date()})|"></span>
   <a th:href="@{/settings}">변경</a>
 </p>
 <label th:fragment="accountSelect(selected)" th:if="${accounts.size() > 1}">계좌

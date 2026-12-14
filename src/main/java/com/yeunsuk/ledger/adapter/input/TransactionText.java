@@ -14,6 +14,7 @@ import com.yeunsuk.ledger.core.port.FxRateLookup;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -78,8 +79,8 @@ public record TransactionText(
         if (transactionType == TransactionType.TRANSFER_IN) {
             throw new IllegalArgumentException("입고는 원래 매수 당시의 평균 환율(fxRate)을 직접 적어야 합니다");
         }
-        return fxRates.rateOn(tradeCurrency, date).orElseThrow(() -> new IllegalArgumentException(
-                "환율(fxRate) 값이 없고 환율 표에도 " + date + " 환율이 없습니다"));
+        return fxRates.rateOn(tradeCurrency, date).orElseThrow(() -> new MissingInfoException(
+                List.of(new MissingInfo.FxRate(date))));
     }
 
     /** 엑셀이 숫자로 바꾼 국내 종목코드의 앞자리 0을 되살린다. */
