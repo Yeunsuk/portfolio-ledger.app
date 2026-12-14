@@ -1,0 +1,21 @@
+# 빌드
+.gradle/
+build/
+bin/
+out/
+
+# IDE·도구
+.idea/
+*.iml
+.vscode/
+.claude/
+TASK.md
+
+# 비밀값·개인 데이터 (docs/DESIGN.md 10장)
+.env
+/docs/server.local.md
+/data/
+/uploads/
+*.db
+*.db-shm
+*.db-wal
