@@ -1,0 +1,22 @@
+<td xmlns:th="http://www.thymeleaf.org" colspan="20" th:with="usd=${position.local()},holding=${position.holding()}">
+  <dl class="detail-list">
+    <div><dt>평균단가</dt><dd th:text="${@fmt.money(holding.averagePrice())}"></dd></div>
+    <div><dt>보유 원가</dt><dd th:text="${@fmt.money(usd.remainingCost())}"></dd></div>
+    <div><dt>평가액</dt><dd th:text="${@fmt.money(usd.marketValue())}"></dd></div>
+    <div><dt>평가손익</dt><dd th:text="${@fmt.signed(usd.unrealized())}" th:class="${@fmt.tone(usd.unrealized())}"></dd></div>
+    <div><dt>실현손익</dt><dd th:text="${@fmt.signed(usd.realized())}" th:class="${@fmt.tone(usd.realized())}"></dd></div>
+    <div><dt>누적 배당</dt><dd th:text="${@fmt.money(usd.netDividend())}"></dd></div>
+    <div><dt>YoC</dt><dd th:text="${@fmt.percent(dividendYield)}"></dd></div>
+    <div><dt>매수 당시 평균 환율</dt><dd th:text="${@fmt.rate(holding.averageFxRate())}"></dd></div>
+    <th:block th:if="${unrealizedBreakdown}">
+      <div><dt>평가 주가 손익</dt><dd th:text="${@fmt.signed(unrealizedBreakdown.priceGain())}"
+           th:class="${@fmt.tone(unrealizedBreakdown.priceGain())}"></dd></div>
+      <div><dt>평가 환차손익</dt><dd th:text="${@fmt.signed(unrealizedBreakdown.fxGain())}"
+           th:class="${@fmt.tone(unrealizedBreakdown.fxGain())}"></dd></div>
+    </th:block>
+    <div><dt>실현 주가 손익</dt><dd th:text="${@fmt.signed(position.realizedBreakdown().priceGain())}"
+         th:class="${@fmt.tone(position.realizedBreakdown().priceGain())}"></dd></div>
+    <div><dt>실현 환차손익</dt><dd th:text="${@fmt.signed(position.realizedBreakdown().fxGain())}"
+         th:class="${@fmt.tone(position.realizedBreakdown().fxGain())}"></dd></div>
+  </dl>
+</td>

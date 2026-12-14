@@ -2,6 +2,7 @@ package com.yeunsuk.ledger.core.model;
 
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 평가에 쓰는 현재가와 환율.
@@ -16,22 +17,11 @@ public record MarketSnapshot(Map<InstrumentKey, BigDecimal> prices, Map<String, 
         fxRates = Map.copyOf(fxRates);
     }
 
-    public Money priceOf(InstrumentKey instrument) {
-        BigDecimal price = prices.get(instrument);
-        if (price == null) {
-            throw new IllegalArgumentException("현재가가 없습니다: " + instrument.symbol());
-        }
-        return new Money(price, instrument.currency());
+    public Optional<Money> priceOf(InstrumentKey instrument) {
+        return Optional.ofNullable(prices.get(instrument)).map(price -> new Money(price, instrument.currency()));
     }
 
-    public BigDecimal fxRateOf(String currency) {
-        if (currency.equals(Money.KRW)) {
-            return BigDecimal.ONE;
-        }
-        BigDecimal rate = fxRates.get(currency);
-        if (rate == null) {
-            throw new IllegalArgumentException("현재 환율이 없습니다: " + currency);
-        }
-        return rate;
+    public Optional<BigDecimal> fxRateOf(String currency) {
+        return currency.equals(Money.KRW) ? Optional.of(BigDecimal.ONE) : Optional.ofNullable(fxRates.get(currency));
     }
 }

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:fragment="page(title, active, content)">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[[${title}]] · portfolio-ledger</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" th:href="@{/app.css}">
+  <script defer th:src="@{/webjars/htmx.org/dist/htmx.min.js}"></script>
+  <script defer th:src="@{/webjars/chart.js/dist/chart.umd.min.js}"></script>
+  <script defer th:src="@{/app.js}"></script>
+</head>
+<body>
+<header>
+  <nav aria-label="주 메뉴">
+    <a th:href="@{/}" th:attr="aria-current=${active == 'dashboard' ? 'page' : null}">대시보드</a>
+    <a th:href="@{/holdings}" th:attr="aria-current=${active == 'holdings' ? 'page' : null}">보유 현황</a>
+    <a th:href="@{/dividends}" th:attr="aria-current=${active == 'dividends' ? 'page' : null}">배당</a>
+    <a th:href="@{/transactions}" th:attr="aria-current=${active == 'transactions' ? 'page' : null}">거래내역</a>
+    <a th:href="@{/import}" th:attr="aria-current=${active == 'import' ? 'page' : null}">가져오기</a>
+  </nav>
+</header>
+<main>
+  <h1 th:text="${title}">제목</h1>
+  <p class="notice" role="status" th:if="${notice}" th:text="${notice}"></p>
+  <p class="notice error" role="alert" th:if="${error}" th:text="${error}"></p>
+  <th:block th:replace="${content}"></th:block>
+</main>
+</body>
+</html>

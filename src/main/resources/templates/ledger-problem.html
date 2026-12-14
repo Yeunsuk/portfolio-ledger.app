@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('거래내역을 확인해 주세요', '', ~{::section})}">
+<body>
+<section>
+  <p class="notice error" role="alert" th:text="${problem}"></p>
+  <p>[[${transaction.tradeDate()}]] [[${transaction.symbol()}]] [[${@fmt.type(transaction.type())}]]
+    [[${@fmt.quantity(transaction.quantity())}]]주 거래에서 계산이 멈췄습니다.
+    이전 매수나 입고 내역이 빠졌거나, 같은 날 거래의 순서가 바뀌었을 수 있습니다.</p>
+  <ul>
+    <li><a th:href="@{/transactions(symbol=${transaction.symbol()})}">[[${transaction.symbol()}]] 거래 보기</a></li>
+    <li><a th:href="@{/transactions/{id}/edit(id=${transaction.id()})}">이 거래 수정</a></li>
+    <li><a th:href="@{/transactions/new}">빠진 거래 입력</a></li>
+  </ul>
+</section>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('배당', 'dividends', ~{::section})}">
+<body>
+<section>
+  <p class="empty" th:if="${report.byInstrument().isEmpty()}">아직 배당 기록이 없습니다.
+    <a th:href="@{/transactions/new}">배당 입력</a></p>
+  <th:block th:unless="${report.byInstrument().isEmpty()}">
+    <dl class="tiles">
+      <div><dt>누적 배당</dt><dd th:text="${@fmt.money(report.totalKrw())}"></dd></div>
+      <div><dt>최근 12개월</dt><dd th:text="${@fmt.money(report.lastYearKrw())}"></dd></div>
+      <div><dt>YoC</dt><dd th:text="${@fmt.percent(report.yieldOnCost())}"></dd></div>
+    </dl>
+    <div class="cards">
+      <article class="wide">
+        <h2>월별 배당 <small>종목별 누적, 세후, 원</small></h2>
+        <div class="chart"><canvas data-chart="bar" data-source="dividend-data" role="img"
+             aria-label="월별 배당. 값은 아래 월별 표에 있습니다"></canvas></div>
+        <script type="application/json" id="dividend-data" th:inline="javascript">[[${chart}]]</script>
+      </article>
+      <article>
+        <h2>종목별</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>종목</th><th class="num">누적</th><th class="num">누적(원화)</th><th class="num">최근 12개월</th><th class="num">YoC</th></tr></thead>
+          <tbody>
+          <tr th:each="entry : ${report.byInstrument()}">
+            <th scope="row" th:text="${entry.key.symbol()}"></th>
+            <td class="num" th:text="${@fmt.money(entry.value.total())}"></td>
+            <td class="num" th:text="${@fmt.money(entry.value.totalKrw())}"></td>
+            <td class="num" th:text="${@fmt.money(entry.value.lastYear())}"></td>
+            <td class="num" th:text="${@fmt.percent(entry.value.yieldOnCost())}"></td>
+          </tr>
+          </tbody>
+        </table></div>
+        <p class="hint">YoC는 최근 12개월 세후 배당 ÷ 현재 보유 원가입니다.</p>
+      </article>
+      <article>
+        <h2>월별 <small>배당이 있는 달만, 원화</small></h2>
+        <div class="scroll"><table>
+          <thead><tr><th>월</th><th>종목</th><th class="num">세후 배당</th></tr></thead>
+          <tbody th:each="month : ${report.monthlyByInstrument()}">
+          <tr th:each="entry, stat : ${month.value}">
+            <th scope="rowgroup" th:if="${stat.first}" th:rowspan="${stat.size}" th:text="${month.key}"></th>
+            <td th:text="${entry.key.symbol()}"></td>
+            <td class="num" th:text="${@fmt.money(entry.value)}"></td>
+          </tr>
+          </tbody>
+        </table></div>
+      </article>
+    </div>
+  </th:block>
+</section>
+</body>
+</html>

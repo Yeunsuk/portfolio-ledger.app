@@ -15,7 +15,9 @@ import static com.yeunsuk.ledger.core.TestTransactions.tx;
 import static com.yeunsuk.ledger.core.TestTransactions.usd;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.yeunsuk.ledger.core.model.LedgerException;
 import com.yeunsuk.ledger.core.model.MarketSnapshot;
 import com.yeunsuk.ledger.core.model.Portfolio;
 import com.yeunsuk.ledger.core.model.Position;
@@ -61,10 +63,10 @@ class PortfolioCalculatorTest {
         // 450,000 − 50 − 810 − 375,050
         assertThat(position.krw().realized()).isEqualTo(krw("74090"));
         // 15 × 85,000 − 1,125,150
-        assertThat(position.krw().unrealized()).isEqualTo(krw("149850"));
+        assertThat(position.krw().unrealized()).contains(krw("149850"));
         assertThat(position.krw().investedPrincipal()).isEqualTo(krw("1500200"));
         assertThat(position.krw()).isEqualTo(position.local());
-        assertThat(position.unrealizedBreakdown().fxGain()).isEqualTo(krw("0"));
+        assertThat(position.unrealizedBreakdown().orElseThrow().fxGain()).isEqualTo(krw("0"));
         assertThat(position.realizedBreakdown().fxGain()).isEqualTo(krw("0"));
     }
 
@@ -99,14 +101,14 @@ class PortfolioCalculatorTest {
         Position position = only(JNJ_TRADES, MARKET);
 
         // 15 × 65 = 975달러
-        assertThat(position.local().marketValue()).isEqualTo(usd("975"));
-        assertThat(position.local().unrealized()).isEqualTo(usd("148.5"));
+        assertThat(position.local().marketValue()).contains(usd("975"));
+        assertThat(position.local().unrealized()).contains(usd("148.5"));
         // 975 × 1450 − 1,119,525
-        assertThat(position.krw().unrealized()).isEqualTo(krw("294225"));
+        assertThat(position.krw().unrealized()).contains(krw("294225"));
         // 주가 148.5 × 1450, 환차 826.5 × 1450 − 1,119,525
-        assertThat(position.unrealizedBreakdown().priceGain()).isEqualTo(krw("215325"));
-        assertThat(position.unrealizedBreakdown().fxGain()).isEqualTo(krw("78900"));
-        assertThat(position.unrealizedBreakdown().total()).isEqualTo(position.krw().unrealized());
+        assertThat(position.unrealizedBreakdown().orElseThrow().priceGain()).isEqualTo(krw("215325"));
+        assertThat(position.unrealizedBreakdown().orElseThrow().fxGain()).isEqualTo(krw("78900"));
+        assertThat(position.unrealizedBreakdown().orElseThrow().total()).isEqualTo(position.krw().unrealized().orElseThrow());
     }
 
     @Test
@@ -115,10 +117,10 @@ class PortfolioCalculatorTest {
                 List.of(buy(1, MAIN, "2025-01-02", JNJ, "10", "100", "1000", "0", "1300")),
                 new MarketSnapshot(Map.of(JNJ, dec("100")), Map.of("USD", dec("1400"))));
 
-        assertThat(position.local().unrealized()).isEqualTo(usd("0"));
-        assertThat(position.krw().unrealized()).isEqualTo(krw("100000"));
-        assertThat(position.unrealizedBreakdown().priceGain()).isEqualTo(krw("0"));
-        assertThat(position.unrealizedBreakdown().fxGain()).isEqualTo(krw("100000"));
+        assertThat(position.local().unrealized()).contains(usd("0"));
+        assertThat(position.krw().unrealized()).contains(krw("100000"));
+        assertThat(position.unrealizedBreakdown().orElseThrow().priceGain()).isEqualTo(krw("0"));
+        assertThat(position.unrealizedBreakdown().orElseThrow().fxGain()).isEqualTo(krw("100000"));
     }
 
     @Test
@@ -127,16 +129,16 @@ class PortfolioCalculatorTest {
         ProfitSummary total = portfolio.total();
 
         // 1,275,000 + 1,413,750
-        assertThat(total.marketValue()).isEqualTo(krw("2688750"));
+        assertThat(total.marketValue()).contains(krw("2688750"));
         // 1,125,150 + 1,119,525
         assertThat(total.remainingCost()).isEqualTo(krw("2244675"));
         // 149,850 + 294,225
-        assertThat(total.unrealized()).isEqualTo(krw("444075"));
+        assertThat(total.unrealized()).contains(krw("444075"));
         // 74,090 + 97,300
         assertThat(total.realized()).isEqualTo(krw("171390"));
         // (5,000 − 770) + (10 − 1.5) × 1380
         assertThat(total.netDividend()).isEqualTo(krw("15960"));
-        assertThat(total.totalProfit()).isEqualTo(krw("631425"));
+        assertThat(total.totalProfit()).contains(krw("631425"));
         // 1,500,200 + 1,492,700. 매도로 차감된 원가도 포함
         assertThat(total.investedPrincipal()).isEqualTo(krw("2992900"));
         // 631,425 ÷ 2,992,900
@@ -160,7 +162,7 @@ class PortfolioCalculatorTest {
         assertThat(position.holding().cost()).isEqualTo(usd("750"));
         assertThat(position.holding().costKrw()).isEqualTo(krw("975000"));
         assertThat(position.holding().averagePrice()).contains(usd("25"));
-        assertThat(position.local().unrealized()).isEqualTo(usd("0"));
+        assertThat(position.local().unrealized()).contains(usd("0"));
     }
 
     @Test
@@ -185,10 +187,10 @@ class PortfolioCalculatorTest {
         ProfitSummary second = portfolio.accounts().get(1).total();
         // 계좌를 섞으면 평균단가 15,000원이라 실현손익이 0이 된다
         assertThat(main.realized()).isEqualTo(krw("25000"));
-        assertThat(main.unrealized()).isEqualTo(krw("50000"));
-        assertThat(second.totalProfit()).isEqualTo(krw("0"));
-        assertThat(portfolio.total().marketValue()).isEqualTo(krw("300000"));
-        assertThat(portfolio.total().totalProfit()).isEqualTo(krw("75000"));
+        assertThat(main.unrealized()).contains(krw("50000"));
+        assertThat(second.totalProfit()).contains(krw("0"));
+        assertThat(portfolio.total().marketValue()).contains(krw("300000"));
+        assertThat(portfolio.total().totalProfit()).contains(krw("75000"));
         assertThat(portfolio.total().investedPrincipal()).isEqualTo(krw("300000"));
     }
 
@@ -214,23 +216,38 @@ class PortfolioCalculatorTest {
     void 거래가_없으면_합계는_0원이고_수익률은_없다() {
         ProfitSummary total = calculate(List.of(), MARKET).total();
 
-        assertThat(total.totalProfit()).isEqualTo(krw("0"));
+        assertThat(total.totalProfit()).contains(krw("0"));
         assertThat(total.returnRate()).isEmpty();
     }
 
     @Test
     void 보유수량보다_많이_팔면_거부한다() {
-        assertThatIllegalArgumentException().isThrownBy(() -> calculate(List.of(
+        assertThatThrownBy(() -> calculate(List.of(
                 buy(1, MAIN, "2025-01-02", SAMSUNG, "1", "100", "100", "0", "1"),
-                sell(2, MAIN, "2025-01-03", SAMSUNG, "2", "100", "200", "0", "0", "1")), MARKET));
+                sell(2, MAIN, "2025-01-03", SAMSUNG, "2", "100", "200", "0", "0", "1")), MARKET))
+                .isInstanceOfSatisfying(LedgerException.class, e -> assertThat(e.transaction().id()).isEqualTo(2));
     }
 
     @Test
-    void 보유_종목의_시세나_환율이_없으면_0으로_계산하지_않고_거부한다() {
-        assertThatIllegalArgumentException().isThrownBy(
-                () -> calculate(JNJ_TRADES, new MarketSnapshot(Map.of(), Map.of("USD", dec("1450")))));
-        assertThatIllegalArgumentException().isThrownBy(
-                () -> calculate(JNJ_TRADES, new MarketSnapshot(Map.of(JNJ, dec("65")), Map.of())));
+    void 환율만_없으면_달러_평가액은_알고_원화_평가액은_모른다() {
+        Position position = only(JNJ_TRADES, new MarketSnapshot(Map.of(JNJ, dec("65")), Map.of()));
+
+        assertThat(position.local().unrealized()).contains(usd("148.5"));
+        assertThat(position.krw().marketValue()).isEmpty();
+        assertThat(position.unrealizedBreakdown()).isEmpty();
+    }
+
+    @Test
+    void 시세가_없는_종목이_있으면_합계를_0으로_채우지_않고_모른다고_한다() {
+        ProfitSummary total = calculate(mixedTrades(),
+                new MarketSnapshot(Map.of(SAMSUNG, dec("85000")), Map.of("USD", dec("1450")))).total();
+
+        assertThat(total.marketValue()).isEmpty();
+        assertThat(total.totalProfit()).isEmpty();
+        assertThat(total.returnRate()).isEmpty();
+        // 시세와 상관없는 값은 그대로 계산한다
+        assertThat(total.realized()).isEqualTo(krw("171390"));
+        assertThat(total.investedPrincipal()).isEqualTo(krw("2992900"));
     }
 
     @Test

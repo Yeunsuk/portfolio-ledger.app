@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('대시보드', 'dashboard', ~{::section})}">
+<body>
+<section>
+  <th:block th:if="${empty}"><p th:replace="~{fragments :: empty}"></p></th:block>
+  <th:block th:unless="${empty}">
+    <p th:replace="~{fragments :: unpriced(${unpriced})}"></p>
+    <dl class="tiles">
+      <div><dt>총평가액</dt><dd th:text="${@fmt.money(total.marketValue())}"></dd></div>
+      <div><dt>총손익</dt>
+        <dd th:text="${@fmt.signed(total.totalProfit())}" th:classappend="${@fmt.tone(total.totalProfit())}"></dd></div>
+      <div><dt>수익률</dt><dd th:text="${@fmt.percent(total.returnRate())}"></dd></div>
+      <div><dt>최근 12개월 배당</dt><dd th:text="${@fmt.money(dividends.lastYearKrw())}"></dd></div>
+      <div><dt>보유 원가</dt><dd th:text="${@fmt.money(total.remainingCost())}"></dd></div>
+      <div><dt>실현손익</dt>
+        <dd th:text="${@fmt.signed(total.realized())}" th:classappend="${@fmt.tone(total.realized())}"></dd></div>
+    </dl>
+    <div class="cards">
+      <article th:unless="${shares.isEmpty()}">
+        <h2>종목별 비중 <small th:text="${byMarketValue ? '평가액 기준' : '투자 원가 기준'}"></small></h2>
+        <div class="chart donut"><canvas data-chart="donut" data-source="allocation-data" role="img"
+             aria-label="종목별 비중. 값은 아래 표에 있습니다"></canvas></div>
+        <script type="application/json" id="allocation-data" th:inline="javascript">[[${allocationChart}]]</script>
+        <table>
+          <thead><tr><th>종목</th><th class="num">금액</th><th class="num">비중</th></tr></thead>
+          <tbody>
+          <tr th:each="share : ${shares}">
+            <td th:text="${share.name()}"></td>
+            <td class="num" th:text="${@fmt.money(share.value())}"></td>
+            <td class="num" th:text="${@fmt.percent(share.weight())}"></td>
+          </tr>
+          </tbody>
+          <tbody class="subtotal">
+          <tr th:each="share : ${marketShares}">
+            <td th:text="${share.name()}"></td>
+            <td class="num" th:text="${@fmt.money(share.value())}"></td>
+            <td class="num" th:text="${@fmt.percent(share.weight())}"></td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article>
+        <h2>월별 배당 <small>최근 12개월, 세후, 원</small></h2>
+        <div class="chart"><canvas data-chart="bar" data-source="dividend-data" role="img"
+             aria-label="최근 12개월 월별 배당. 값은 배당 화면의 표에 있습니다"></canvas></div>
+        <script type="application/json" id="dividend-data" th:inline="javascript">[[${dividendChart}]]</script>
+        <p><a th:href="@{/dividends}">배당 자세히 보기</a></p>
+      </article>
+    </div>
+  </th:block>
+</section>
+</body>
+</html>

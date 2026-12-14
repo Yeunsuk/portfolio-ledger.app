@@ -88,6 +88,11 @@ public record Transaction(
         return new InstrumentKey(market, symbol);
     }
 
+    public Transaction withSourceKey(String newSourceKey) {
+        return new Transaction(id, accountId, tradeDate, type, symbol, market, currency, quantity, price, amount, fee,
+                tax, fxRate, source, newSourceKey, memo);
+    }
+
     /** 수수료를 더한 취득 원가 (매수, 입고). */
     public Money grossCost() {
         return money(amount.add(fee));

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('거래내역', 'transactions', ~{::section})}">
+<body>
+<section>
+  <p><a class="button" th:href="@{/transactions/new}">거래 입력</a></p>
+  <th:block th:if="${totalCount == 0}"><p th:replace="~{fragments :: empty}"></p></th:block>
+  <th:block th:unless="${totalCount == 0}">
+    <form class="filters" method="get" th:action="@{/transactions}">
+      <label>시작일 <input type="date" name="from" th:value="${from}"></label>
+      <label>종료일 <input type="date" name="to" th:value="${to}"></label>
+      <label>종목
+        <select name="symbol">
+          <option value="">전체</option>
+          <option th:each="s : ${symbols}" th:value="${s}" th:text="${s}" th:selected="${s == symbol}"></option>
+        </select></label>
+      <label>유형
+        <select name="type">
+          <option value="">전체</option>
+          <option th:each="t : ${types}" th:value="${t}" th:text="${@fmt.type(t)}" th:selected="${t == type}"></option>
+        </select></label>
+      <button>조회</button>
+      <a th:href="@{/transactions}">초기화</a>
+    </form>
+    <p class="hint" th:text="|${transactions.size()}건 / 전체 ${totalCount}건|"></p>
+    <div class="scroll" th:unless="${transactions.isEmpty()}"><table>
+      <thead><tr>
+        <th>거래일</th><th>유형</th><th>종목</th><th class="num">수량</th><th class="num">단가</th><th class="num">총액</th>
+        <th class="num">수수료</th><th class="num">세금</th><th class="num">환율</th><th>출처</th><th>메모</th><th></th>
+      </tr></thead>
+      <tbody>
+      <tr th:each="t : ${transactions}">
+        <td class="nowrap" th:text="${t.tradeDate()}"></td>
+        <td class="nowrap" th:text="${@fmt.type(t.type())}"></td>
+        <td th:text="${t.symbol()}"></td>
+        <td class="num" th:text="${@fmt.quantity(t.quantity())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.price(), t.currency())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.amount(), t.currency())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.fee(), t.currency())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.tax(), t.currency())}"></td>
+        <td class="num" th:text="${t.currency() == 'KRW' ? '' : @fmt.rate(t.fxRate())}"></td>
+        <td th:text="${@fmt.source(t.source())}"></td>
+        <td th:text="${t.memo()}"></td>
+        <td class="nowrap">
+          <a th:href="@{/transactions/{id}/edit(id=${t.id()})}">수정</a>
+          <form class="inline" method="post" th:action="@{/transactions/{id}/delete(id=${t.id()})}"
+                data-confirm="이 거래를 삭제할까요? 되돌릴 수 없습니다.">
+            <button class="link">삭제</button>
+          </form>
+        </td>
+      </tr>
+      </tbody>
+    </table></div>
+  </th:block>
+</section>
+</body>
+</html>

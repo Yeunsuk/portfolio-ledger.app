@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('보유 현황', 'holdings', ~{::section})}">
+<body>
+<section id="holdings" hx-target="#holdings" hx-select="#holdings" hx-swap="outerHTML">
+  <p th:replace="~{fragments :: unpriced(${unpriced})}"></p>
+  <p class="filters" role="group" aria-label="시장">
+    <a th:href="@{/holdings(sort=${sort})}" th:attr="hx-get=@{/holdings(sort=${sort})},aria-current=${market == null ? 'true' : null}" hx-push-url="true">전체</a>
+    <a th:each="m : ${T(com.yeunsuk.ledger.core.model.Market).values()}" th:href="@{/holdings(market=${m},sort=${sort})}"
+       th:attr="hx-get=@{/holdings(market=${m},sort=${sort})},aria-current=${market == m ? 'true' : null}"
+       hx-push-url="true" th:text="${@fmt.market(m)}"></a>
+  </p>
+  <p class="empty" th:if="${rows.isEmpty()}">표시할 종목이 없습니다. <a th:href="@{/transactions/new}">거래 입력</a></p>
+  <div class="scroll" th:unless="${rows.isEmpty()}">
+    <table>
+      <thead>
+      <tr>
+        <th th:replace="~{:: sortable('종목', 'SYMBOL')}"></th>
+        <th th:if="${showAccount}">계좌</th>
+        <th class="num">수량</th>
+        <th class="num">평균단가</th>
+        <th class="num">현재가</th>
+        <th th:replace="~{:: sortable('평가손익', 'UNREALIZED')}"></th>
+        <th th:replace="~{:: sortable('누적 배당', 'DIVIDEND')}"></th>
+        <th th:replace="~{:: sortable('실현손익', 'REALIZED')}"></th>
+        <th th:replace="~{:: sortable('총손익', 'TOTAL')}"></th>
+        <th th:replace="~{:: sortable('비중', 'WEIGHT')}"></th>
+      </tr>
+      </thead>
+      <tbody>
+      <th:block th:each="row : ${rows}" th:with="krw=${row.position().krw()},us=${row.instrument().market().name() == 'US'}">
+        <tr>
+          <th scope="row">
+            <button type="button" class="expand" th:if="${us}" aria-expanded="false" hx-trigger="click once"
+                    th:attr="hx-get=@{/holdings/detail(accountId=${row.account().id()},market=${row.instrument().market()},symbol=${row.instrument().symbol()})}"
+                    hx-target="next .detail" hx-select="unset" hx-swap="innerHTML"
+                    th:text="${row.instrument().symbol()}"></button>
+            <span th:unless="${us}" th:text="${row.instrument().symbol()}"></span>
+          </th>
+          <td th:if="${showAccount}" th:text="${row.account().displayName()}"></td>
+          <td class="num" th:text="${@fmt.quantity(row.position().holding().quantity())}"></td>
+          <td class="num" th:text="${@fmt.money(row.averagePriceKrw())}"></td>
+          <td class="num" th:text="${@fmt.money(row.priceKrw())}"></td>
+          <td class="num" th:text="${@fmt.signed(krw.unrealized())}" th:classappend="${@fmt.tone(krw.unrealized())}"></td>
+          <td class="num" th:text="${@fmt.money(krw.netDividend())}"></td>
+          <td class="num" th:text="${@fmt.signed(krw.realized())}" th:classappend="${@fmt.tone(krw.realized())}"></td>
+          <td class="num" th:text="${@fmt.signed(krw.totalProfit())}" th:classappend="${@fmt.tone(krw.totalProfit())}"></td>
+          <td class="num" th:text="${@fmt.percent(row.weight())}"></td>
+        </tr>
+        <tr class="detail" th:if="${us}" hidden></tr>
+      </th:block>
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">금액은 모두 원화입니다. 비중은 <span th:text="${byMarketValue ? '평가액' : '투자 원가'}"></span> 기준입니다.
+    미국 종목은 이름을 누르면 달러 금액과 환차손익을 볼 수 있습니다.</p>
+</section>
+
+<table th:remove="all">
+  <tr>
+    <th th:fragment="sortable(label, key)" th:class="${key == 'SYMBOL' ? '' : 'num'}"
+        th:attr="aria-sort=${sort == key ? (key == 'SYMBOL' ? 'ascending' : 'descending') : null}">
+      <a th:href="@{/holdings(market=${market},sort=${key})}" th:attr="hx-get=@{/holdings(market=${market},sort=${key})}"
+         hx-push-url="true" th:text="${label}"></a>
+    </th>
+  </tr>
+</table>
+</body>
+</html>

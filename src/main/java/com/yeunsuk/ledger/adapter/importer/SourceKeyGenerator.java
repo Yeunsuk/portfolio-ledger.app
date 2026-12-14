@@ -1,11 +1,10 @@
 package com.yeunsuk.ledger.adapter.importer;
 
-import com.yeunsuk.ledger.core.model.TransactionType;
+import com.yeunsuk.ledger.core.model.Transaction;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
@@ -16,23 +15,18 @@ import java.util.Map;
  */
 class SourceKeyGenerator {
 
-    private final long accountId;
     private final Map<String, Integer> occurrences = new HashMap<>();
 
-    SourceKeyGenerator(long accountId) {
-        this.accountId = accountId;
-    }
-
-    String next(LocalDate tradeDate, TransactionType type, String symbol, BigDecimal quantity, BigDecimal amount,
-            BigDecimal fee, BigDecimal tax) {
+    String next(Transaction transaction) {
         // 수수료·세금 조정은 amount가 항상 0이라 실제 금액으로 구분한다
-        BigDecimal identifyingAmount = switch (type) {
-            case FEE -> fee;
-            case TAX_ADJUST -> tax;
-            default -> amount;
+        BigDecimal identifyingAmount = switch (transaction.type()) {
+            case FEE -> transaction.fee();
+            case TAX_ADJUST -> transaction.tax();
+            default -> transaction.amount();
         };
-        String content = String.join("\n", Long.toString(accountId), tradeDate.toString(), type.name(), symbol,
-                canonical(quantity), canonical(identifyingAmount));
+        String content = String.join("\n", Long.toString(transaction.accountId()),
+                transaction.tradeDate().toString(), transaction.type().name(), transaction.symbol(),
+                canonical(transaction.quantity()), canonical(identifyingAmount));
         int occurrence = occurrences.merge(content, 1, Integer::sum);
         return sha256(content + "\n" + occurrence);
     }

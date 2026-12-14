@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('가져오기 미리보기', 'import', ~{::section})}">
+<body>
+<section>
+  <p><strong th:text="${preview.fileName()}"></strong> —
+    신규 [[${newCount}]]건, 중복 [[${duplicateCount}]]건, 알 수 없음 [[${unknownCount}]]건</p>
+  <p class="notice" th:if="${unknownCount > 0}">"알 수 없음"인 행은 저장하지 않습니다. 이유를 확인하고 파일을 고쳐 다시 올리면 빠진 행만 추가됩니다.</p>
+  <div class="filters">
+    <form class="inline" method="post" th:action="@{/import/confirm}">
+      <input type="hidden" name="token" th:value="${token}">
+      <button th:disabled="${newCount == 0}" th:text="|신규 ${newCount}건 저장|"></button>
+    </form>
+    <form class="inline" method="post" th:action="@{/import/cancel}"><button class="link">취소</button></form>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th class="num">행</th><th>상태</th><th>거래일</th><th>유형</th><th>종목</th><th class="num">수량</th>
+      <th class="num">총액</th><th class="num">수수료</th><th class="num">세금</th></tr></thead>
+    <tbody>
+    <tr th:each="row : ${preview.rows()}" th:with="t=${row.transaction()}">
+      <td class="num" th:text="${row.number()}"></td>
+      <td class="nowrap"><span class="badge" th:classappend="${#strings.toLowerCase(row.status().name())}"
+          th:text="${row.status().name() == 'NEW' ? '신규' : row.status().name() == 'DUPLICATE' ? '중복' : '알 수 없음'}"></span></td>
+      <th:block th:if="${t != null}">
+        <td class="nowrap" th:text="${t.tradeDate()}"></td>
+        <td th:text="${@fmt.type(t.type())}"></td>
+        <td th:text="${t.symbol()}"></td>
+        <td class="num" th:text="${@fmt.quantity(t.quantity())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.amount(), t.currency())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.fee(), t.currency())}"></td>
+        <td class="num" th:text="${@fmt.amount(t.tax(), t.currency())}"></td>
+      </th:block>
+      <td colspan="7" th:if="${t == null}">
+        <strong th:text="${row.problem()}"></strong><br>
+        <code th:text="${#strings.listJoin(row.raw(), ', ')}"></code>
+      </td>
+    </tr>
+    </tbody>
+  </table></div>
+</section>
+</body>
+</html>

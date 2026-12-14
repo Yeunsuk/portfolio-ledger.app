@@ -49,6 +49,8 @@ class DividendAnalyzerTest {
         assertThat(report.monthlyKrw()).containsExactly(
                 entry(YearMonth.of(2025, 1), krw("11900")),
                 entry(YearMonth.of(2025, 12), krw("28880")));
+        assertThat(report.monthlyByInstrument().get(YearMonth.of(2025, 12))).containsExactly(
+                entry(SAMSUNG, krw("4230")), entry(JNJ, krw("24650")));
         assertThat(report.totalKrw()).isEqualTo(krw("40780"));
         assertThat(report.lastYearKrw()).isEqualTo(krw("28880"));
     }

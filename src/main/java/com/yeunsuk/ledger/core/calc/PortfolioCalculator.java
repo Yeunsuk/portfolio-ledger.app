@@ -5,6 +5,7 @@ import com.yeunsuk.ledger.core.model.AccountPortfolio;
 import com.yeunsuk.ledger.core.model.FxBreakdown;
 import com.yeunsuk.ledger.core.model.Holding;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
+import com.yeunsuk.ledger.core.model.LedgerException;
 import com.yeunsuk.ledger.core.model.MarketSnapshot;
 import com.yeunsuk.ledger.core.model.Money;
 import com.yeunsuk.ledger.core.model.Portfolio;
@@ -17,6 +18,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /** 거래 원장에서 보유 현황과 손익을 계산한다 (DESIGN.md 6장). */
@@ -28,8 +30,9 @@ public final class PortfolioCalculator {
 
     /**
      * 평균단가는 계좌별로 따로 계산하고, 합계는 원화로 더한다.
+     * 보유 종목의 현재가나 환율이 없으면 0으로 보지 않고 평가액과 총손익을 빈 값으로 둔다.
      *
-     * @throws IllegalArgumentException 원장이 모순되거나(초과 매도 등) 보유 종목의 시세·환율이 없을 때
+     * @throws LedgerException 원장이 모순될 때 (초과 매도 등)
      */
     public Portfolio calculate(List<Account> accounts, List<Transaction> transactions, MarketSnapshot market) {
         Map<Long, Map<InstrumentKey, Tally>> tallies = new LinkedHashMap<>();
@@ -41,7 +44,11 @@ public final class PortfolioCalculator {
             if (accountTallies == null) {
                 throw new IllegalArgumentException("계좌를 찾을 수 없습니다: accountId=" + transaction.accountId());
             }
-            accountTallies.computeIfAbsent(transaction.instrument(), Tally::new).apply(transaction);
+            try {
+                accountTallies.computeIfAbsent(transaction.instrument(), Tally::new).apply(transaction);
+            } catch (IllegalArgumentException e) {
+                throw new LedgerException(transaction, e);
+            }
         }
 
         List<AccountPortfolio> results = new ArrayList<>();
@@ -113,16 +120,15 @@ public final class PortfolioCalculator {
 
         Position evaluate(MarketSnapshot market) {
             InstrumentKey instrument = holding.instrument();
-            Money marketValue = Money.zero(instrument.currency());
-            Money marketValueKrw = Money.zero(Money.KRW);
-            FxBreakdown unrealizedBreakdown = FxBreakdown.ZERO;
-            if (!holding.isEmpty()) {
-                BigDecimal fxRate = market.fxRateOf(instrument.currency());
-                marketValue = market.priceOf(instrument).times(holding.quantity());
-                marketValueKrw = marketValue.toKrw(fxRate);
-                unrealizedBreakdown = FxBreakdown.of(
-                        marketValue.minus(holding.cost()), holding.cost(), holding.costKrw(), fxRate);
-            }
+            Optional<Money> marketValue = holding.isEmpty()
+                    ? Optional.of(Money.zero(instrument.currency()))
+                    : market.priceOf(instrument).map(price -> price.times(holding.quantity()));
+            Optional<BigDecimal> fxRate = holding.isEmpty()
+                    ? Optional.of(BigDecimal.ONE) // 평가할 것이 없어 환율도 필요 없다
+                    : market.fxRateOf(instrument.currency());
+            Optional<Money> marketValueKrw = marketValue.flatMap(value -> fxRate.map(value::toKrw));
+            Optional<FxBreakdown> unrealizedBreakdown = marketValue.flatMap(value -> fxRate.map(rate ->
+                    FxBreakdown.of(value.minus(holding.cost()), holding.cost(), holding.costKrw(), rate)));
             // 원화 실현손익 = 순매도대금 × 매도일 환율 − 차감된 원화 원가 = 주가 손익 + 환차손익
             return new Position(
                     holding,

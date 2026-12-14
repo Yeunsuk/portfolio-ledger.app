@@ -1,8 +1,14 @@
-# portfolio-ledger 설계서 (v0.5)
+# portfolio-ledger 설계서 (v0.6)
 
 > 저장소 이름: `portfolio-ledger` — 거래 원장(ledger)만 저장하고 나머지는 모두 계산한다는 설계 원칙에서 따온 이름
 
 > 이전 버전(배당 재투자 프로그램)에서 자동 매수, 재투자 판단, 모의 계좌, 스케줄러 기능을 모두 뺀 **읽기 전용** 프로그램이다.
+
+**v0.6 변경 요약**
+
+- 현재가나 환율을 모르면 평가액과 총손익을 0이 아니라 "모름"으로 둔다 (6장, 9장)
+- 화면 공통 규칙 추가 (9장)
+- 다른 사이트의 변경 요청 차단, 기본 접속 주소 제한 (10장, 11장)
 
 **v0.5 변경 요약**
 
@@ -118,11 +124,12 @@ com.<name>.ledger
 ├── core
 │   ├── model        Money, Account, Transaction, Instrument, Holding, ProfitSummary ...
 │   ├── calc         PortfolioCalculator, DividendAnalyzer
-│   └── port         BrokerClient, PriceProvider, FxProvider, TransactionRepository, AccountRepository, ImportBatchRepository (인터페이스)
+│   └── port         BrokerClient, MarketSnapshotProvider, TransactionRepository, AccountRepository, ImportBatchRepository (인터페이스)
 ├── adapter
 │   ├── importer     ImportService, StandardCsvParser, SourceKeyGenerator, (M5) XlsxImporter, ColumnMapping, mappings/*.yml
+│   ├── input        TransactionText (CSV와 입력 화면이 함께 쓰는 해석 규칙)
 │   ├── broker       (2단계) NamuhPlugClient ...
-│   ├── price        ManualPriceProvider, (2단계) API 구현체
+│   ├── price        MarketSnapshotProvider 구현. M3은 빈 값, (M4) 수동 입력, (2단계) API
 │   └── persistence  JdbcClient 기반 SQLite 저장소, Flyway 마이그레이션(db/migration)
 └── web              컨트롤러, 화면 템플릿
 ```
@@ -239,6 +246,11 @@ com.<name>.ledger
 
 세율은 코드에 고정하지 않는다. 실제로 원천징수된 **금액**을 거래내역에서 그대로 받아 기록한다. 세율이 바뀌거나 계좌 유형(연금저축 등)에 따라 달라도 계산이 틀어지지 않게 하기 위함이다.
 
+**시세나 환율을 모를 때**
+
+- 보유 종목의 현재가나 환율이 없으면 그 종목과 합계의 평가액, 평가손익, 총손익, 수익률은 빈 값이다. 0으로 채우면 손실처럼 보인다.
+- 원가, 실현손익, 배당은 시세와 상관없으므로 그대로 계산한다.
+
 ## 7. 파일 가져오기 (F1)
 
 증권사마다 거래내역 엑셀 형식이 달라서, **컬럼 매핑 프로필**로 처리한다.
@@ -336,11 +348,22 @@ public interface BrokerClient {
 | 가져오기 | 파일 업로드 → 매핑 선택 → 미리보기(신규/중복/알 수 없음 구분) → 확정. 최근 가져오기 되돌리기 |
 | 설정 | 계좌 관리(추가·이름 변경), 시세·환율 입력, 증권사 연동 키 상태(값은 표시 안 함) |
 
+**공통 규칙**
+
+- 모르는 값은 "—"로 표시하고 어느 종목의 시세가 없는지 알린다. 모든 보유 종목의 시세를 알면 비중을 평가액으로, 하나라도 모르면 투자 원가로 계산하고 기준을 화면에 적는다.
+- 이익은 빨강, 손실은 파랑으로 쓰고 `+`, `-` 부호를 함께 붙인다.
+- 차트 색은 순위가 아니라 종목에 붙인다. 투입원금이 큰 7종목까지 색을 주고 나머지는 "기타"로 묶는다.
+- 원장이 모순되면(매수 없는 매도 등) 현황 화면 대신 문제가 된 거래와 수정 링크를 보여준다. 거래내역과 가져오기 화면은 계속 열린다.
+- 되돌리기는 가져온 뒤 고친 거래도 함께 삭제한다.
+- 업로드한 원본은 저장하지 않는다. 미리보기 결과만 확정하거나 취소할 때까지 세션(메모리)에 둔다.
+- htmx와 Chart.js는 외부 CDN 없이 앱이 직접 제공한다.
+
 ## 10. 보안·개인정보
 
 - 증권사 API 키, 계좌번호는 **환경변수나 `.env`** 에만 둔다. 코드, 설정 파일, 배포 스크립트, Git에 넣지 않는다. `.env.example`만 커밋한다. `.gitignore`에 `.env`, `data/`(SQLite 파일), 업로드 원본 폴더를 넣는다.
 - 증권사 API는 조회 권한만 신청하고, 주문 엔드포인트를 감싸는 코드는 만들지 않는다.
 - **접근은 Tailscale과 LAN으로만 한다.** Tailscale Funnel이나 공유기 포트포워딩으로 공개하지 않는다. 로그인 기능이 없으므로 이것이 유일한 접근 통제다.
+- 로그인이 없으므로 다른 웹사이트가 브라우저를 통해 거래를 바꾸지 못하게, 변경 요청의 `Origin`이 접속 주소와 다르면 거부한다. 리버스 프록시를 두면 `Host` 헤더를 그대로 넘겨야 한다.
 - Tailscale ACL에서 이 포트를 열 기기를 정한다.
 - 테스트 데이터는 가짜 값만 쓴다. 실제 거래내역 파일은 저장소에 넣지 않는다.
 - 로그에 거래 금액·계좌번호를 남기지 않는다 (건수와 배치 ID만).
@@ -355,6 +378,7 @@ public interface BrokerClient {
 | 실행 정의 | `server-config/ledger/docker-compose.ledger.yml` (프로젝트명 `ledger`). 아래 항목(포트, 마운트, 메모리 등)을 이 파일에 적는다 |
 | 포트 | <HOST_PORT> (예정, 배포 전 사용 여부 확인). LAN과 Tailscale IP에 **둘 다** 바인딩: `-p <LAN_IP>:<HOST_PORT>:8080 -p <TAILSCALE_IP>:<HOST_PORT>:8080`. 한쪽만 바인딩하면 다른 경로가 막힌다 |
 | 데이터 | `<DATA_DIR>/portfolio-ledger/` 바인드 마운트 → 컨테이너 `/data` (SQLite 파일, 업로드 임시 폴더). DB 경로는 `LEDGER_DB_PATH=/data/ledger.db`로 지정 |
+| 접속 주소 | 앱은 기본으로 `127.0.0.1`에만 열린다. 컨테이너에서는 `SERVER_ADDRESS=0.0.0.0`을 지정하고, 외부 노출은 위 포트 바인딩으로 제한한다 |
 | 비밀값 | `--env-file .env`. 배포 스크립트에 하드코딩하지 않는다 |
 | 메모리 | `--memory 512m`, JVM은 `-XX:MaxRAMPercentage=75`. 서버의 다른 서비스와 메모리를 나눠 쓴다 |
 | 타임존 | `TZ=Asia/Seoul` |

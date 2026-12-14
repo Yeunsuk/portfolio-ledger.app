@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: page(${id == null ? '거래 입력' : '거래 수정'}, 'transactions', ~{::section})}">
+<body>
+<section>
+  <form class="entry" method="post" data-transaction-form
+        th:action="${id == null ? '/transactions' : '/transactions/' + id}">
+    <label>거래일 <input type="date" name="tradeDate" required th:value="${text.tradeDate()}"></label>
+    <label>유형
+      <select name="type">
+        <option th:each="t : ${types}" th:value="${t}" th:text="${@fmt.type(t)}" th:selected="${t.name() == text.type()}"></option>
+      </select></label>
+    <label>시장
+      <select name="market">
+        <option th:each="m : ${markets}" th:value="${m}" th:text="${@fmt.market(m)}" th:selected="${m.name() == text.market()}"></option>
+      </select></label>
+    <label>종목 코드 <input name="symbol" required autocomplete="off" placeholder="JNJ, 005930" th:value="${text.symbol()}"></label>
+    <label data-types="BUY SELL SPLIT TRANSFER_IN TRANSFER_OUT DIVIDEND">수량
+      <input name="quantity" inputmode="decimal" autocomplete="off" th:value="${text.quantity()}"></label>
+    <label data-types="BUY SELL">단가 <input name="price" inputmode="decimal" autocomplete="off" th:value="${text.price()}"></label>
+    <label data-types="BUY SELL DIVIDEND TRANSFER_IN TRANSFER_OUT">총액
+      <input name="amount" inputmode="decimal" autocomplete="off" th:value="${text.amount()}"></label>
+    <label data-types="BUY SELL TRANSFER_IN FEE">수수료 <input name="fee" inputmode="decimal" autocomplete="off" th:value="${text.fee()}"></label>
+    <label data-types="SELL DIVIDEND TAX_ADJUST">세금 <input name="tax" inputmode="decimal" autocomplete="off" th:value="${text.tax()}"></label>
+    <label data-markets="US">환율 (원/달러) <input name="fxRate" inputmode="decimal" autocomplete="off" th:value="${text.fxRate()}"></label>
+    <label class="full">메모 <input name="memo" autocomplete="off" th:value="${text.memo()}"></label>
+    <div class="full hints">
+      <p data-types="BUY SELL">총액은 수수료와 세금을 빼기 전 금액이며 거래 통화(미국 종목은 달러)로 적습니다.</p>
+      <p data-types="DIVIDEND">거래일은 입금일, 총액은 세전 배당금입니다. 원천징수된 금액은 세금에 적습니다.</p>
+      <p data-types="SPLIT">수량은 분할로 늘어난 주식 수입니다. 10주가 50주가 되었으면 40, 병합으로 줄었으면 음수로 적습니다.</p>
+      <p data-types="TRANSFER_IN">총액은 원래 매수 원가입니다. 미국 종목의 환율은 입고일 환율이 아니라 <strong>원래 매수 당시의 평균 환율</strong>을 적습니다.</p>
+      <p data-types="TRANSFER_OUT">총액은 계산에 쓰지 않으므로 비워도 됩니다. 출고 비용은 수수료 거래로 따로 적습니다.</p>
+      <p data-types="TAX_ADJUST">더 낸 세금은 양수, 돌려받은 세금은 음수로 적습니다.</p>
+    </div>
+    <p class="full"><button>저장</button> <a th:href="@{/transactions}">취소</a></p>
+  </form>
+</section>
+</body>
+</html>

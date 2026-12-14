@@ -34,8 +34,12 @@ public final class DividendAnalyzer {
                 .toList();
 
         SortedMap<YearMonth, Money> monthlyKrw = new TreeMap<>();
+        SortedMap<YearMonth, SortedMap<InstrumentKey, Money>> monthlyByInstrument = new TreeMap<>();
         for (Transaction dividend : dividends) {
-            monthlyKrw.merge(YearMonth.from(dividend.tradeDate()), netKrw(dividend), Money::plus);
+            YearMonth month = YearMonth.from(dividend.tradeDate());
+            monthlyKrw.merge(month, netKrw(dividend), Money::plus);
+            monthlyByInstrument.computeIfAbsent(month, key -> new TreeMap<>())
+                    .merge(dividend.instrument(), netKrw(dividend), Money::plus);
         }
 
         SortedMap<InstrumentKey, DividendSummary> byInstrument = new TreeMap<>();
@@ -46,8 +50,8 @@ public final class DividendAnalyzer {
 
         Money lastYearKrw = sum(lastYear, DividendAnalyzer::netKrw, Money.KRW);
         Money totalCostKrw = sum(holdings, Holding::costKrw, Money.KRW);
-        return new DividendReport(monthlyKrw, byInstrument, sum(dividends, DividendAnalyzer::netKrw, Money.KRW),
-                lastYearKrw, yieldOnCost(lastYearKrw, totalCostKrw));
+        return new DividendReport(monthlyKrw, monthlyByInstrument, byInstrument,
+                sum(dividends, DividendAnalyzer::netKrw, Money.KRW), lastYearKrw, yieldOnCost(lastYearKrw, totalCostKrw));
     }
 
     private static DividendSummary summarize(InstrumentKey instrument, List<Transaction> own,
