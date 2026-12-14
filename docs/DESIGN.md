@@ -1,8 +1,13 @@
-# portfolio-ledger 설계서 (v0.4)
+# portfolio-ledger 설계서 (v0.5)
 
 > 저장소 이름: `portfolio-ledger` — 거래 원장(ledger)만 저장하고 나머지는 모두 계산한다는 설계 원칙에서 따온 이름
 
 > 이전 버전(배당 재투자 프로그램)에서 자동 매수, 재투자 판단, 모의 계좌, 스케줄러 기능을 모두 뺀 **읽기 전용** 프로그램이다.
+
+**v0.5 변경 요약**
+
+- 표준 CSV 형식 확정 (7.1)
+- FEE와 TAX_ADJUST의 sourceKey는 `amount` 대신 `fee`, `tax`로 만든다 (5.4)
 
 **v0.4 변경 요약**
 
@@ -113,9 +118,9 @@ com.<name>.ledger
 ├── core
 │   ├── model        Money, Account, Transaction, Instrument, Holding, ProfitSummary ...
 │   ├── calc         PortfolioCalculator, DividendAnalyzer
-│   └── port         BrokerClient, PriceProvider, FxProvider, TransactionRepository (인터페이스)
+│   └── port         BrokerClient, PriceProvider, FxProvider, TransactionRepository, AccountRepository, ImportBatchRepository (인터페이스)
 ├── adapter
-│   ├── importer     CsvImporter, XlsxImporter, ColumnMapping, mappings/*.yml
+│   ├── importer     ImportService, StandardCsvParser, SourceKeyGenerator, (M5) XlsxImporter, ColumnMapping, mappings/*.yml
 │   ├── broker       (2단계) NamuhPlugClient ...
 │   ├── price        ManualPriceProvider, (2단계) API 구현체
 │   └── persistence  JdbcClient 기반 SQLite 저장소, Flyway 마이그레이션(db/migration)
@@ -175,6 +180,8 @@ com.<name>.ledger
 같은 파일을 두 번 올리거나 기간이 겹치는 파일을 올려도 같은 거래는 한 번만 들어간다. 증권사 API가 거래번호를 주면 그것을 쓴다.
 
 - sourceKey는 **가져올 때 한 번만 만들고 저장**한다. 거래를 수동으로 고쳐도 다시 계산하지 않는다. 다시 계산하면 같은 파일을 또 올렸을 때 고친 거래가 중복으로 들어간다.
+- FEE와 TAX_ADJUST는 `amount`가 항상 0이라 `amount` 자리에 각각 `fee`, `tax`를 넣는다. 그러지 않으면 같은 날 금액이 다른 수수료가 중복으로 처리된다.
+- 숫자는 `10`과 `10.00`을 같은 값으로 보고 키를 만든다.
 - 수동 입력 거래(MANUAL)는 UUID를 sourceKey로 쓴다.
 - 순번은 파일 안에서 원래 행 순서대로 매긴다. 같은 증권사 내보내기는 행 순서가 일정하다고 가정하고, 임포터 테스트에서 겹치는 기간의 두 파일로 확인한다.
 
@@ -265,6 +272,32 @@ typeMap:
 - 업로드 원본 파일은 가져오기를 **확정하거나 취소하면 삭제**한다. 개인정보가 남은 원본이 서버에 쌓이지 않게 한다. 되돌리기는 ImportBatch 기준으로 한다.
 - 실제 나무 내보내기 파일 컬럼은 아직 모른다. 사용자가 개인정보(계좌번호 등)를 지운 샘플을 주면 그때 프로필을 만든다.
 
+### 7.1 표준 CSV 형식
+
+첫 줄은 머리글이고 열 이름은 5.1의 필드 이름과 같다. 열 순서는 상관없다.
+
+```csv
+tradeDate,type,symbol,market,quantity,price,amount,fee,tax,fxRate,memo
+2025-01-02,BUY,JNJ,US,10,50,500,1,0,1300,
+2025-02-03,BUY,005930,KR,10,70000,700000,100,0,,
+2025-03-04,DIVIDEND,JNJ,US,0,,10,0,1.5,1380,
+```
+
+| 열 | 규칙 |
+| --- | --- |
+| tradeDate, type, symbol, market, quantity, amount | 필수. 날짜는 `yyyy-MM-dd`, 배당처럼 수량이 없는 거래는 quantity에 0 |
+| price | BUY, SELL은 필수. 나머지는 비우면 0 |
+| fee, tax | 비우면 0 |
+| fxRate | 미국 종목은 필수, 국내 종목은 비우면 1. 환율 표에서 채우는 기능은 M4에서 추가한다 |
+| currency | 비우면 시장의 통화 |
+| memo | 선택 |
+
+- 필수 열이 없거나 모르는 열이 있으면 파일 전체를 거부한다. 열 이름을 잘못 써서 수수료가 조용히 빠지는 일을 막는다.
+- 행 하나를 해석하지 못하면 "알 수 없음"과 이유를 보여주고 나머지 행은 계속 읽는다. 확정해도 그 행은 저장하지 않는다.
+- `1E+05` 같은 지수 표기는 자릿수를 잃은 값일 수 있어 받지 않는다.
+- 같은 날 거래는 행 순서대로 계산하므로 **먼저 일어난 거래를 위에** 적는다.
+- 인코딩은 UTF-8이고, 아니면 CP949(한국어 엑셀)로 읽는다.
+
 ## 8. 외부 연동 (2단계)
 
 ### 8.1 증권사 (F8)
@@ -321,7 +354,7 @@ public interface BrokerClient {
 | 이미지 | multi-stage Dockerfile: Gradle 빌드 단계 → `eclipse-temurin:21-jre` 실행 단계. GitHub Actions에서 빌드해 `ghcr.io/<user>/portfolio-ledger`(비공개)로 푸시 (11.1) |
 | 실행 정의 | `server-config/ledger/docker-compose.ledger.yml` (프로젝트명 `ledger`). 아래 항목(포트, 마운트, 메모리 등)을 이 파일에 적는다 |
 | 포트 | <HOST_PORT> (예정, 배포 전 사용 여부 확인). LAN과 Tailscale IP에 **둘 다** 바인딩: `-p <LAN_IP>:<HOST_PORT>:8080 -p <TAILSCALE_IP>:<HOST_PORT>:8080`. 한쪽만 바인딩하면 다른 경로가 막힌다 |
-| 데이터 | `<DATA_DIR>/portfolio-ledger/` 바인드 마운트 → 컨테이너 `/data` (SQLite 파일, 업로드 임시 폴더) |
+| 데이터 | `<DATA_DIR>/portfolio-ledger/` 바인드 마운트 → 컨테이너 `/data` (SQLite 파일, 업로드 임시 폴더). DB 경로는 `LEDGER_DB_PATH=/data/ledger.db`로 지정 |
 | 비밀값 | `--env-file .env`. 배포 스크립트에 하드코딩하지 않는다 |
 | 메모리 | `--memory 512m`, JVM은 `-XX:MaxRAMPercentage=75`. 서버의 다른 서비스와 메모리를 나눠 쓴다 |
 | 타임존 | `TZ=Asia/Seoul` |
