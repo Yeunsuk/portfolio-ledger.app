@@ -1,5 +1,6 @@
 package com.yeunsuk.ledger.web;
 
+import com.yeunsuk.ledger.core.model.AccountType;
 import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.Money;
 import com.yeunsuk.ledger.core.model.TransactionSource;
@@ -81,6 +82,14 @@ public class Formats {
             case SPLIT -> "액면분할";
             case TRANSFER_IN -> "입고";
             case TRANSFER_OUT -> "출고";
+        };
+    }
+
+    public String accountType(AccountType type) {
+        return switch (type) {
+            case BROKERAGE -> "위탁";
+            case PENSION_SAVINGS -> "연금저축";
+            case ISA -> "ISA";
         };
     }
 

@@ -1,8 +1,14 @@
-# portfolio-ledger 설계서 (v0.6)
+# portfolio-ledger 설계서 (v0.7)
 
 > 저장소 이름: `portfolio-ledger` — 거래 원장(ledger)만 저장하고 나머지는 모두 계산한다는 설계 원칙에서 따온 이름
 
 > 이전 버전(배당 재투자 프로그램)에서 자동 매수, 재투자 판단, 모의 계좌, 스케줄러 기능을 모두 뺀 **읽기 전용** 프로그램이다.
+
+**v0.7 변경 요약**
+
+- 시세·환율 저장과 평가 규칙 확정: 가장 최근 값 사용, 액면분할 전 가격 제외 (6장, 8.2)
+- 거래에 환율이 없으면 환율 표의 거래일 값을 쓴다. 가까운 날짜로 대신하지 않는다 (7.1)
+- 설정 화면과 계좌 선택 추가 (5.3, 9장)
 
 **v0.6 변경 요약**
 
@@ -124,12 +130,12 @@ com.<name>.ledger
 ├── core
 │   ├── model        Money, Account, Transaction, Instrument, Holding, ProfitSummary ...
 │   ├── calc         PortfolioCalculator, DividendAnalyzer
-│   └── port         BrokerClient, MarketSnapshotProvider, TransactionRepository, AccountRepository, ImportBatchRepository (인터페이스)
+│   └── port         BrokerClient, MarketQuotesProvider, PriceQuoteRepository, FxRateRepository, TransactionRepository, AccountRepository, ImportBatchRepository (인터페이스)
 ├── adapter
 │   ├── importer     ImportService, StandardCsvParser, SourceKeyGenerator, (M5) XlsxImporter, ColumnMapping, mappings/*.yml
 │   ├── input        TransactionText (CSV와 입력 화면이 함께 쓰는 해석 규칙)
 │   ├── broker       (2단계) NamuhPlugClient ...
-│   ├── price        MarketSnapshotProvider 구현. M3은 빈 값, (M4) 수동 입력, (2단계) API
+│   ├── price        MarketQuotesProvider 구현. 저장된 최신 시세·환율을 읽는다. (2단계) API 조회
 │   └── persistence  JdbcClient 기반 SQLite 저장소, Flyway 마이그레이션(db/migration)
 └── web              컨트롤러, 화면 템플릿
 ```
@@ -170,15 +176,15 @@ com.<name>.ledger
 | --- | --- |
 | Account | id, 증권사(예: NH), 계좌 유형(위탁, 연금저축, ISA 등), 표시 이름, 기본 계좌 여부 |
 | Instrument | symbol, 이름, market, currency, 배당 주기(월/분기, 선택) |
-| PriceQuote | symbol, 날짜, 종가, 출처, 조회 시각 |
-| FxRate | 날짜, 통화쌍(USD/KRW), 환율, 출처, 조회 시각 |
+| PriceQuote | market, symbol, 날짜, 가격, 출처, 입력·조회 시각. 종목과 날짜마다 하나 |
+| FxRate | 날짜, 통화(USD), 원화 환율, 출처, 입력·조회 시각. 통화와 날짜마다 하나 |
 | ImportBatch | 파일 이름, 가져온 시각, 건수, 매핑 프로필 (가져오기 되돌리기용) |
 
 ### 5.3 계좌 정책 (하나로 시작, 확장 전제)
 
 - 지금은 계좌가 하나다. 처음 실행할 때 기본 계좌 하나("나무-위탁")를 자동으로 만들고, 가져오기와 수동 입력은 기본 계좌로 들어간다.
 - 모든 거래는 `accountId`를 가진다. 계산 코어는 계좌 목록을 받아 **계좌별 결과와 전체 합계**를 모두 계산할 수 있게 만든다(지금은 계좌가 하나라 둘이 같다).
-- 계좌가 하나뿐이면 화면에서 계좌 선택 메뉴를 숨긴다. 두 번째 계좌를 추가하면 자동으로 나타난다.
+- 계좌가 하나뿐이면 화면에서 계좌 선택 메뉴를 숨긴다. 두 번째 계좌를 추가하면 거래 입력, 가져오기, 거래내역 필터에 자동으로 나타난다. 이미 저장한 거래의 계좌는 바꿀 수 없다.
 - 연금저축, ISA처럼 세금 규칙이 다른 계좌는 Account의 계좌 유형으로 구분해, 나중에 세금 계산을 계좌 유형별로 바꿀 수 있게 한다.
 
 ### 5.4 중복 방지
@@ -250,6 +256,7 @@ com.<name>.ledger
 
 - 보유 종목의 현재가나 환율이 없으면 그 종목과 합계의 평가액, 평가손익, 총손익, 수익률은 빈 값이다. 0으로 채우면 손실처럼 보인다.
 - 원가, 실현손익, 배당은 시세와 상관없으므로 그대로 계산한다.
+- 기준일이 마지막 액면분할보다 이른 가격은 모르는 것으로 본다. 분할 뒤 수량에 곱하면 평가액이 몇 배로 틀어진다.
 
 ## 7. 파일 가져오기 (F1)
 
@@ -300,13 +307,14 @@ tradeDate,type,symbol,market,quantity,price,amount,fee,tax,fxRate,memo
 | tradeDate, type, symbol, market, quantity, amount | 필수. 날짜는 `yyyy-MM-dd`, 배당처럼 수량이 없는 거래는 quantity에 0 |
 | price | BUY, SELL은 필수. 나머지는 비우면 0 |
 | fee, tax | 비우면 0 |
-| fxRate | 미국 종목은 필수, 국내 종목은 비우면 1. 환율 표에서 채우는 기능은 M4에서 추가한다 |
+| fxRate | 국내 종목은 비우면 1. 미국 종목은 비우면 환율 표의 **거래일** 값을 쓰고, 그 날짜가 없으면 "알 수 없음"이다. TRANSFER_IN은 원래 매수 당시 환율이라 반드시 적는다 |
 | currency | 비우면 시장의 통화 |
 | memo | 선택 |
 
 - 필수 열이 없거나 모르는 열이 있으면 파일 전체를 거부한다. 열 이름을 잘못 써서 수수료가 조용히 빠지는 일을 막는다.
 - 행 하나를 해석하지 못하면 "알 수 없음"과 이유를 보여주고 나머지 행은 계속 읽는다. 확정해도 그 행은 저장하지 않는다.
 - `1E+05` 같은 지수 표기는 자릿수를 잃은 값일 수 있어 받지 않는다.
+- 환율 표에서 채운 값은 거래에 저장한다. 나중에 환율 표를 고쳐도 저장된 거래는 바뀌지 않는다. 수동 입력도 같다.
 - 같은 날 거래는 행 순서대로 계산하므로 **먼저 일어난 거래를 위에** 적는다.
 - 인코딩은 UTF-8이고, 아니면 CP949(한국어 엑셀)로 읽는다.
 
@@ -330,10 +338,12 @@ public interface BrokerClient {
 
 | 제공자 | 1단계 | 2단계 |
 | --- | --- | --- |
-| 현재가 | 화면에서 수동 입력, CSV | 증권사 API 시세, 또는 다른 시세 API |
+| 현재가 | 화면에서 수동 입력 | 증권사 API 시세, 또는 다른 시세 API |
 | 환율 | 수동 입력, 거래내역 파일의 환율 | 공개 환율 API (예: 한국수출입은행) |
 
-- **스케줄러를 두지 않는다.** 화면을 열 때 오늘 날짜의 시세·환율이 없으면 그때 조회하고, 화면의 "새로고침" 버튼으로도 갱신한다. 한 번 받은 값은 PriceQuote/FxRate에 저장해 **하루 동안 캐시**한다. 서버가 꺼져 있어도 놓치는 작업이 없다.
+- 1단계에서는 종목마다, 통화마다 **날짜가 가장 늦은 값**으로 평가한다. 오래된 값이어도 쓰고 기준일을 화면에 표시한다. 미래 날짜는 받지 않는다.
+- 같은 날짜를 다시 입력하면 덮어쓴다.
+- **스케줄러를 두지 않는다.** (2단계) 화면을 열 때 오늘 날짜의 시세·환율이 없으면 그때 조회하고, 화면의 "새로고침" 버튼으로도 갱신한다. 한 번 받은 값은 PriceQuote/FxRate에 저장해 **하루 동안 캐시**한다. 서버가 꺼져 있어도 놓치는 작업이 없다.
 - 조회에 실패하면 마지막으로 저장된 값을 쓰고, 화면에 "기준: 날짜·시각"을 표시한다.
 - 비공식 시세 API(웹 스크래핑 등)는 쓰지 않는다. 막히거나 약관 문제가 생기기 쉽다.
 
@@ -346,7 +356,7 @@ public interface BrokerClient {
 | 배당 | 월별 막대(종목별 누적), 종목별 표, YoC |
 | 거래내역 | 필터(기간·종목·유형), 수정·삭제, 출처 표시 |
 | 가져오기 | 파일 업로드 → 매핑 선택 → 미리보기(신규/중복/알 수 없음 구분) → 확정. 최근 가져오기 되돌리기 |
-| 설정 | 계좌 관리(추가·이름 변경), 시세·환율 입력, 증권사 연동 키 상태(값은 표시 안 함) |
+| 설정 | 계좌 관리(추가·이름 변경), 시세·환율 입력, (2단계) 증권사 연동 키 상태(값은 표시 안 함) |
 
 **공통 규칙**
 

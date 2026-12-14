@@ -1,16 +1,20 @@
 package com.yeunsuk.ledger.web;
 
 import com.yeunsuk.ledger.adapter.input.TransactionText;
+import com.yeunsuk.ledger.core.model.Account;
 import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.model.TransactionType;
 import com.yeunsuk.ledger.core.port.AccountRepository;
+import com.yeunsuk.ledger.core.port.FxRateLookup;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -30,23 +34,27 @@ class TransactionsController {
 
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
+    private final FxRateLookup fxRates;
 
-    TransactionsController(TransactionRepository transactions, AccountRepository accounts) {
+    TransactionsController(TransactionRepository transactions, AccountRepository accounts, FxRateLookup fxRates) {
         this.transactions = transactions;
         this.accounts = accounts;
+        this.fxRates = fxRates;
     }
 
     @GetMapping
     String list(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "") String symbol,
-            @RequestParam(required = false) TransactionType type, Model model) {
+            @RequestParam(required = false) TransactionType type,
+            @RequestParam(required = false) Long accountId, Model model) {
         List<Transaction> all = transactions.findAll();
         List<Transaction> found = all.stream()
                 .filter(t -> from == null || !t.tradeDate().isBefore(from))
                 .filter(t -> to == null || !t.tradeDate().isAfter(to))
                 .filter(t -> symbol.isBlank() || t.symbol().equalsIgnoreCase(symbol.strip()))
                 .filter(t -> type == null || t.type() == type)
+                .filter(t -> accountId == null || t.accountId() == accountId)
                 .toList()
                 .reversed(); // 최근 거래부터
         model.addAttribute("transactions", found);
@@ -57,6 +65,9 @@ class TransactionsController {
         model.addAttribute("to", to);
         model.addAttribute("symbol", symbol);
         model.addAttribute("type", type);
+        model.addAttribute("accountId", accountId);
+        model.addAttribute("accountNames", accounts.findAll().stream()
+                .collect(Collectors.toMap(Account::id, Account::displayName, (a, b) -> a, LinkedHashMap::new)));
         return "transactions";
     }
 
@@ -64,16 +75,19 @@ class TransactionsController {
     String createForm(Model model) {
         TransactionText blank = new TransactionText(LocalDate.now().toString(), TransactionType.BUY.name(), "",
                 Market.US.name(), "", "", "", "", "", "", "", "");
+        model.addAttribute("accountId", accounts.getDefault().id());
         return form(model, blank, null, null);
     }
 
     @PostMapping
-    String create(@ModelAttribute("text") TransactionText text, Model model, HttpServletResponse response,
+    String create(@ModelAttribute("text") TransactionText text, @RequestParam(required = false) Long accountId, Model model, HttpServletResponse response,
             RedirectAttributes redirect) {
+        long targetAccount = accountId == null ? accounts.getDefault().id() : accountId;
+        model.addAttribute("accountId", targetAccount);
         Transaction transaction;
         try {
-            transaction = withZeros(text).toTransaction(0, accounts.getDefault().id(), TransactionSource.MANUAL,
-                    UUID.randomUUID().toString());
+            transaction = withZeros(text).toTransaction(0, targetAccount, TransactionSource.MANUAL,
+                    UUID.randomUUID().toString(), fxRates);
         } catch (IllegalArgumentException e) {
             return rejected(model, response, text, null, e);
         }
@@ -93,7 +107,7 @@ class TransactionsController {
         Transaction existing = find(id);
         Transaction changed;
         try {
-            changed = withZeros(text).toTransaction(id, existing.accountId(), existing.source(), existing.sourceKey());
+            changed = withZeros(text).toTransaction(id, existing.accountId(), existing.source(), existing.sourceKey(), fxRates);
         } catch (IllegalArgumentException e) {
             return rejected(model, response, text, id, e);
         }
@@ -126,18 +140,19 @@ class TransactionsController {
         return value == null || value.isBlank() ? "0" : value;
     }
 
-    private static String rejected(Model model, HttpServletResponse response, TransactionText text, Long id,
+    private String rejected(Model model, HttpServletResponse response, TransactionText text, Long id,
             IllegalArgumentException e) {
         response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
         return form(model, text, id, e.getMessage());
     }
 
-    private static String form(Model model, TransactionText text, Long id, String error) {
+    private String form(Model model, TransactionText text, Long id, String error) {
         model.addAttribute("text", text);
         model.addAttribute("id", id);
         model.addAttribute("error", error);
         model.addAttribute("types", TransactionType.values());
         model.addAttribute("markets", Market.values());
+        model.addAttribute("accounts", accounts.findAll());
         return "transaction-form";
     }
 }

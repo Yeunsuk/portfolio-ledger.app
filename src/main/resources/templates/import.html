@@ -3,11 +3,12 @@
 <body>
 <section>
   <form class="filters" method="post" enctype="multipart/form-data" th:action="@{/import}">
+    <label th:replace="~{fragments :: accountSelect(${accountId})}"></label>
     <label>표준 CSV 파일 <input type="file" name="file" accept=".csv,text/csv" required></label>
     <button>미리보기</button>
   </form>
   <p class="hint">첫 줄에 tradeDate, type, symbol, market, quantity, amount 열이 있어야 합니다.
-    price, fee, tax, fxRate, currency, memo 열은 필요할 때 넣습니다. 원본 파일은 저장하지 않습니다.</p>
+    price, fee, tax, fxRate, currency, memo 열은 필요할 때 넣습니다. 미국 종목의 fxRate를 비우면 <a th:href="@{/settings}">설정</a>의 환율 표에서 거래일 환율을 찾습니다. 원본 파일은 저장하지 않습니다.</p>
   <h2>최근 가져오기</h2>
   <p class="empty" th:if="${batches.isEmpty()}">가져온 파일이 없습니다.</p>
   <div class="scroll" th:unless="${batches.isEmpty()}"><table>

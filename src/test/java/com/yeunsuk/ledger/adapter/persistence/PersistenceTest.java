@@ -10,14 +10,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.yeunsuk.ledger.core.model.Account;
 import com.yeunsuk.ledger.core.model.AccountType;
+import com.yeunsuk.ledger.core.model.FxRate;
 import com.yeunsuk.ledger.core.model.ImportBatch;
+import com.yeunsuk.ledger.core.model.InstrumentKey;
+import com.yeunsuk.ledger.core.model.PriceQuote;
+import com.yeunsuk.ledger.core.model.QuoteSource;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.port.AccountRepository;
+import com.yeunsuk.ledger.core.port.FxRateRepository;
 import com.yeunsuk.ledger.core.port.ImportBatchRepository;
+import com.yeunsuk.ledger.core.port.PriceQuoteRepository;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,12 +41,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class PersistenceTest {
 
+    private static final Instant RECORDED_AT = Instant.parse("2025-03-03T01:02:03Z");
+
     @Autowired
     private TransactionRepository transactions;
     @Autowired
     private AccountRepository accounts;
     @Autowired
     private ImportBatchRepository batches;
+    @Autowired
+    private PriceQuoteRepository prices;
+    @Autowired
+    private FxRateRepository fxRates;
     @Autowired
     private JdbcClient jdbc;
 
@@ -154,5 +168,49 @@ class PersistenceTest {
         return new Transaction(id, t.accountId(), t.tradeDate(), t.type(), t.symbol(), t.market(), t.currency(),
                 t.quantity(), t.price(), t.amount(), t.fee(), t.tax(), t.fxRate(), t.source(), t.sourceKey(),
                 t.memo());
+    }
+
+    @Test
+    void 종목마다_가장_최근_현재가만_읽고_같은_날짜는_덮어쓴다() {
+        prices.saveAll(List.of(price(JNJ, "2025-03-02", "57.1234"), price(JNJ, "2025-03-01", "60"),
+                price(SAMSUNG, "2025-01-01", "70000")));
+        prices.saveAll(List.of(price(JNJ, "2025-03-02", "58.10")));
+
+        assertThat(prices.findLatest()).containsExactlyInAnyOrder(
+                price(SAMSUNG, "2025-01-01", "70000"), price(JNJ, "2025-03-02", "58.10"));
+
+        prices.delete(JNJ, LocalDate.parse("2025-03-02"));
+        assertThat(prices.findLatest()).contains(price(JNJ, "2025-03-01", "60"));
+    }
+
+    @Test
+    void 환율은_정확히_그_날짜의_값만_찾는다() {
+        fxRates.save(fx("2025-03-03", "1450.35"));
+        fxRates.save(fx("2025-03-01", "1400"));
+
+        assertThat(fxRates.rateOn("USD", LocalDate.parse("2025-03-01"))).contains(dec("1400"));
+        assertThat(fxRates.rateOn("USD", LocalDate.parse("2025-03-02"))).isEmpty();
+        assertThat(fxRates.findLatest()).containsExactly(fx("2025-03-03", "1450.35"));
+
+        fxRates.delete("USD", LocalDate.parse("2025-03-03"));
+        assertThat(fxRates.findAll()).containsExactly(fx("2025-03-01", "1400"));
+    }
+
+    @Test
+    void 계좌를_추가하고_이름을_바꿔도_기본_계좌는_그대로다() {
+        long added = accounts.add("KIS", AccountType.ISA, "ISA 계좌");
+        accounts.rename(added, "중개형 ISA");
+
+        assertThat(accounts.findAll()).contains(new Account(added, "KIS", AccountType.ISA, "중개형 ISA", false));
+        assertThat(accounts.getDefault().id()).isEqualTo(1);
+        assertThatThrownBy(() -> accounts.rename(999, "없음")).isInstanceOf(NoSuchElementException.class);
+    }
+
+    private static PriceQuote price(InstrumentKey instrument, String date, String price) {
+        return new PriceQuote(instrument, LocalDate.parse(date), dec(price), QuoteSource.MANUAL, RECORDED_AT);
+    }
+
+    private static FxRate fx(String date, String rate) {
+        return new FxRate("USD", LocalDate.parse(date), dec(rate), QuoteSource.MANUAL, RECORDED_AT);
     }
 }

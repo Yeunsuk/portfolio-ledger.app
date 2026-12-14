@@ -3,6 +3,7 @@
 <body>
 <section id="holdings" hx-target="#holdings" hx-select="#holdings" hx-swap="outerHTML">
   <p th:replace="~{fragments :: unpriced(${unpriced})}"></p>
+    <p th:replace="~{fragments :: asOf}"></p>
   <p class="filters" role="group" aria-label="시장">
     <a th:href="@{/holdings(sort=${sort})}" th:attr="hx-get=@{/holdings(sort=${sort})},aria-current=${market == null ? 'true' : null}" hx-push-url="true">전체</a>
     <a th:each="m : ${T(com.yeunsuk.ledger.core.model.Market).values()}" th:href="@{/holdings(market=${m},sort=${sort})}"

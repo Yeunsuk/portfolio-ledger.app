@@ -1,13 +1,18 @@
 package com.yeunsuk.ledger.adapter.input;
 
+import static com.yeunsuk.ledger.adapter.input.InputText.date;
+import static com.yeunsuk.ledger.adapter.input.InputText.number;
+import static com.yeunsuk.ledger.adapter.input.InputText.orDefault;
+import static com.yeunsuk.ledger.adapter.input.InputText.required;
+
 import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.Money;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.model.TransactionType;
+import com.yeunsuk.ledger.core.port.FxRateLookup;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -27,8 +32,6 @@ public record TransactionText(
         String fxRate,
         String memo) {
 
-    // 1E+05 같은 지수 표기는 엑셀이 자릿수를 잃은 값일 수 있어 받지 않는다
-    private static final Pattern NUMBER = Pattern.compile("-?(\\d+|\\d{1,3}(,\\d{3})+)(\\.\\d+)?");
     private static final Pattern SHORT_KR_CODE = Pattern.compile("\\d{1,5}");
 
     public static TransactionText of(Transaction t) {
@@ -38,53 +41,45 @@ public record TransactionText(
     }
 
     /** @throws IllegalArgumentException 값이 잘못되었을 때. 메시지는 사용자에게 그대로 보여줄 수 있다 */
-    public Transaction toTransaction(long id, long accountId, TransactionSource source, String sourceKey) {
-        LocalDate date = date(required("거래일(tradeDate)", tradeDate));
+    public Transaction toTransaction(long id, long accountId, TransactionSource source, String sourceKey,
+            FxRateLookup fxRates) {
+        LocalDate date = date("거래일(tradeDate)", tradeDate);
         TransactionType transactionType = constant(TransactionType.class, "거래 유형", required("거래 유형(type)", type));
         Market tradeMarket = constant(Market.class, "시장", required("시장(market)", market));
         boolean trade = transactionType == TransactionType.BUY || transactionType == TransactionType.SELL;
-        boolean krw = tradeMarket.currency().equals(Money.KRW);
+        String tradeCurrency = orDefault(currency, tradeMarket.currency()).toUpperCase(Locale.ROOT);
 
         return new Transaction(id, accountId, date, transactionType,
                 symbol(tradeMarket, required("종목 코드(symbol)", symbol)),
                 tradeMarket,
-                orDefault(currency, tradeMarket.currency()).toUpperCase(Locale.ROOT),
-                number("수량(quantity)", quantity, null),
-                number("단가(price)", price, trade ? null : "0"),
-                number("총액(amount)", amount, null),
-                number("수수료(fee)", fee, "0"),
-                number("세금(tax)", tax, "0"),
-                number("환율(fxRate)", fxRate, krw ? "1" : null),
+                tradeCurrency,
+                number("수량(quantity)", quantity),
+                trade ? number("단가(price)", price) : numberOrZero("단가(price)", price),
+                number("총액(amount)", amount),
+                numberOrZero("수수료(fee)", fee),
+                numberOrZero("세금(tax)", tax),
+                fxRate(transactionType, tradeCurrency, date, fxRates),
                 source, sourceKey, orDefault(memo, null));
     }
 
-    private static String orDefault(String value, String defaultValue) {
-        return value == null || value.isBlank() ? defaultValue : value.strip();
+    private static BigDecimal numberOrZero(String label, String value) {
+        return number(label, orDefault(value, "0"));
     }
 
-    private static String required(String label, String value) {
-        String present = orDefault(value, null);
-        if (present == null) {
-            throw new IllegalArgumentException(label + " 값이 없습니다");
+    /** 환율을 비우면 환율 표에서 거래일 값을 찾는다. */
+    private BigDecimal fxRate(TransactionType transactionType, String tradeCurrency, LocalDate date,
+            FxRateLookup fxRates) {
+        if (orDefault(fxRate, null) != null) {
+            return number("환율(fxRate)", fxRate);
         }
-        return present;
-    }
-
-    private static LocalDate date(String value) {
-        try {
-            return LocalDate.parse(value);
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("날짜는 yyyy-MM-dd 형식이어야 합니다: " + value, e);
+        if (tradeCurrency.equals(Money.KRW)) {
+            return BigDecimal.ONE;
         }
-    }
-
-    /** @param defaultValue 비어 있을 때 쓸 값. null이면 필수 */
-    private static BigDecimal number(String label, String value, String defaultValue) {
-        String present = required(label, orDefault(value, defaultValue));
-        if (!NUMBER.matcher(present).matches()) {
-            throw new IllegalArgumentException(label + " 값이 숫자가 아닙니다: " + present);
+        if (transactionType == TransactionType.TRANSFER_IN) {
+            throw new IllegalArgumentException("입고는 원래 매수 당시의 평균 환율(fxRate)을 직접 적어야 합니다");
         }
-        return new BigDecimal(present.replace(",", ""));
+        return fxRates.rateOn(tradeCurrency, date).orElseThrow(() -> new IllegalArgumentException(
+                "환율(fxRate) 값이 없고 환율 표에도 " + date + " 환율이 없습니다"));
     }
 
     /** 엑셀이 숫자로 바꾼 국내 종목코드의 앞자리 0을 되살린다. */

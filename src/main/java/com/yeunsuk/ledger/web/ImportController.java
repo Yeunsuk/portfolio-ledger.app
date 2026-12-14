@@ -44,19 +44,21 @@ class ImportController {
     @GetMapping
     String page(Model model) {
         model.addAttribute("batches", batches.findAll());
+        model.addAttribute("accounts", accounts.findAll());
+        model.addAttribute("accountId", accounts.getDefault().id());
         return "import";
     }
 
     @PostMapping
-    String upload(@RequestParam MultipartFile file, HttpSession session, RedirectAttributes redirect)
-            throws IOException {
+    String upload(@RequestParam MultipartFile file, @RequestParam(required = false) Long accountId,
+            HttpSession session, RedirectAttributes redirect) throws IOException {
         if (file.isEmpty()) {
             redirect.addFlashAttribute("error", "파일을 선택해 주세요.");
             return "redirect:/import";
         }
         try {
-            ImportPreview preview =
-                    imports.preview(accounts.getDefault().id(), fileName(file), file.getBytes());
+            long targetAccount = accountId == null ? accounts.getDefault().id() : accountId;
+            ImportPreview preview = imports.preview(targetAccount, fileName(file), file.getBytes());
             session.setAttribute(PENDING, new Pending(UUID.randomUUID().toString(), preview));
         } catch (ImportFormatException e) {
             redirect.addFlashAttribute("error", e.getMessage());

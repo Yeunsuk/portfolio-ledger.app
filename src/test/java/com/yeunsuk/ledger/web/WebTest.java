@@ -1,26 +1,20 @@
 package com.yeunsuk.ledger.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.yeunsuk.ledger.core.model.InstrumentKey;
-import com.yeunsuk.ledger.core.model.Market;
-import com.yeunsuk.ledger.core.model.MarketSnapshot;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
-import com.yeunsuk.ledger.core.port.MarketSnapshotProvider;
+import com.yeunsuk.ledger.core.port.AccountRepository;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
+import java.time.LocalDate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -29,7 +23,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,22 +32,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class WebTest {
 
-    private static final MarketSnapshot NO_PRICES = new MarketSnapshot(Map.of(), Map.of());
-
     @Autowired
     private MockMvc mvc;
     @Autowired
     private TransactionRepository transactions;
-    @MockitoBean
-    private MarketSnapshotProvider market;
-
-    @BeforeEach
-    void 시세_없음() {
-        given(market.current()).willReturn(NO_PRICES);
-    }
+    @Autowired
+    private AccountRepository accounts;
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/holdings", "/dividends", "/transactions", "/transactions/new", "/import"})
+    @ValueSource(strings = {"/", "/holdings", "/dividends", "/transactions", "/transactions/new", "/import", "/settings"})
     void 거래가_없어도_화면이_열린다(String path) throws Exception {
         assertThat(page(path)).contains("<main>").doesNotContain("th:");
     }
@@ -80,13 +66,13 @@ class WebTest {
 
     @Test
     void 시세가_있으면_원화로_평가하고_달러_상세에_환차손익을_보여준다() throws Exception {
-        given(market.current()).willReturn(new MarketSnapshot(
-                Map.of(new InstrumentKey(Market.US, "JNJ"), new BigDecimal("60")),
-                Map.of("USD", new BigDecimal("1400"))));
         buyJnj();
+        savePrices("2025-03-01", "price.US.JNJ", "60");
+        saveFx("2025-03-02", "1,400");
 
         // 평가액 840,000 − 원가 651,300 = 188,700
-        assertThat(page("/")).contains("840,000원", "+188,700원", "28.97%", "평가액 기준");
+        assertThat(page("/")).contains("840,000원", "+188,700원", "28.97%", "평가액 기준",
+                "시세 2025-03-01", "환율 1,400.00원 (2025-03-02)");
         assertThat(page("/holdings")).contains("84,000원", "+188,700원").doesNotContain("현재가나 환율이 없어");
         // 주가 손익 99 × 1400, 환차손익 501 × 100
         assertThat(page("/holdings/detail?accountId=1&market=US&symbol=JNJ"))
@@ -179,7 +165,7 @@ class WebTest {
                 """, session);
         String preview = mvc.perform(get("/import/preview").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(preview).contains("신규 1건 저장", "환율(fxRate) 값이 없습니다").doesNotContain("<b>X</b>");
+        assertThat(preview).contains("신규 1건 저장", "환율 표에도 2025-02-04 환율이 없습니다").doesNotContain("<b>X</b>");
         assertThat(transactions.findAll()).isEmpty();
 
         mvc.perform(post("/import/confirm").session(session).param("token", "예전 미리보기"));
@@ -212,6 +198,98 @@ class WebTest {
         mvc.perform(entry("DIVIDEND", "JNJ", "US").param("amount", "1").param("fxRate", "1300")
                         .header("Host", "localhost:8080").header("Origin", "http://localhost:8080"))
                 .andExpect(redirectedUrl("/transactions"));
+    }
+
+    @Test
+    void 국내와_미국_종목을_원화로_합산한다() throws Exception {
+        buyJnj();
+        mvc.perform(entry("BUY", "005930", "KR").param("quantity", "10").param("price", "70000")
+                .param("amount", "700000"));
+        savePrices("2025-03-01", "price.US.JNJ", "60", "price.KR.005930", "80,000");
+        saveFx("2025-03-01", "1400");
+
+        // 10 × 60 × 1400 + 10 × 80,000 = 1,640,000, 원가 651,300 + 700,000
+        assertThat(page("/")).contains("1,640,000원", "+288,700원").doesNotContain("평가하지 못한");
+    }
+
+    @Test
+    void 액면분할_전_현재가로는_평가하지_않는다() throws Exception {
+        buyJnj();
+        saveFx("2025-03-01", "1400");
+        savePrices("2025-01-01", "price.US.JNJ", "60"); // 입력하는 거래일은 2025-01-02
+        mvc.perform(entry("SPLIT", "JNJ", "US").param("quantity", "10").param("fxRate", "1300"))
+                .andExpect(redirectedUrl("/transactions"));
+
+        assertThat(page("/")).contains("평가하지 못한");
+        savePrices("2025-01-03", "price.US.JNJ", "30");
+        assertThat(page("/")).contains("840,000원").doesNotContain("평가하지 못한");
+    }
+
+    @Test
+    void 잘못된_현재가가_있으면_하나도_저장하지_않는다() throws Exception {
+        buyJnj();
+        mvc.perform(entry("BUY", "005930", "KR").param("quantity", "1").param("price", "1").param("amount", "1"));
+
+        String body = mvc.perform(post("/settings/prices").param("date", "2025-03-01")
+                        .param("price.KR.005930", "70000").param("price.US.JNJ", "-1"))
+                .andExpect(status().isUnprocessableContent())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(body).contains("현재가는 0보다 커야 합니다", "value=\"70000\"");
+        assertThat(page("/holdings")).contains("005930, JNJ");
+    }
+
+    @Test
+    void 미래_날짜의_환율은_받지_않는다() throws Exception {
+        mvc.perform(post("/settings/fx").param("fxDate", LocalDate.now().plusDays(2).toString()).param("rate", "1400"))
+                .andExpect(status().isUnprocessableContent());
+    }
+
+    @Test
+    void 거래에_환율을_비우면_환율_표의_거래일_값을_저장한다() throws Exception {
+        mvc.perform(entry("DIVIDEND", "JNJ", "US").param("amount", "10")).andExpect(status().isUnprocessableContent());
+        saveFx("2025-01-02", "1380");
+
+        mvc.perform(entry("DIVIDEND", "JNJ", "US").param("amount", "10")).andExpect(redirectedUrl("/transactions"));
+
+        assertThat(transactions.findAll().getFirst().fxRate()).isEqualByComparingTo("1380");
+    }
+
+    @Test
+    void 계좌가_둘이면_계좌를_골라_입력할_수_있다() throws Exception {
+        assertThat(page("/transactions/new")).doesNotContain("name=\"accountId\"");
+
+        mvc.perform(post("/settings/accounts").param("broker", "KIS").param("type", "ISA").param("displayName", "내 ISA"))
+                .andExpect(redirectedUrl("/settings"));
+
+        long isa = accounts.findAll().getLast().id();
+        assertThat(page("/transactions/new")).contains("name=\"accountId\"", "내 ISA");
+        assertThat(page("/import")).contains("name=\"accountId\"");
+        mvc.perform(entry("BUY", "005930", "KR").param("quantity", "1").param("price", "1").param("amount", "1")
+                .param("accountId", String.valueOf(isa))).andExpect(redirectedUrl("/transactions"));
+        assertThat(transactions.findAll().getFirst().accountId()).isEqualTo(isa);
+        assertThat(page("/transactions?accountId=1")).contains("0건 / 전체 1건");
+        assertThat(page("/holdings")).contains("내 ISA");
+    }
+
+    @Test
+    void 원장이_모순되어도_설정_화면은_열린다() throws Exception {
+        mvc.perform(entry("SELL", "005930", "KR").param("quantity", "1").param("price", "1").param("amount", "1"));
+
+        assertThat(page("/settings")).contains("price.KR.005930");
+    }
+
+    private void savePrices(String date, String... fieldsAndValues) throws Exception {
+        MockHttpServletRequestBuilder request = post("/settings/prices").param("date", date);
+        for (int i = 0; i < fieldsAndValues.length; i += 2) {
+            request.param(fieldsAndValues[i], fieldsAndValues[i + 1]);
+        }
+        mvc.perform(request).andExpect(redirectedUrl("/settings"));
+    }
+
+    private void saveFx(String date, String rate) throws Exception {
+        mvc.perform(post("/settings/fx").param("fxDate", date).param("rate", rate))
+                .andExpect(redirectedUrl("/settings"));
     }
 
     private void buyJnj() throws Exception {

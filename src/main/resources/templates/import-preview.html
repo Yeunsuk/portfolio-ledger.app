@@ -14,7 +14,7 @@
   </div>
   <div class="scroll"><table>
     <thead><tr><th class="num">행</th><th>상태</th><th>거래일</th><th>유형</th><th>종목</th><th class="num">수량</th>
-      <th class="num">총액</th><th class="num">수수료</th><th class="num">세금</th></tr></thead>
+      <th class="num">총액</th><th class="num">수수료</th><th class="num">세금</th><th class="num">환율</th></tr></thead>
     <tbody>
     <tr th:each="row : ${preview.rows()}" th:with="t=${row.transaction()}">
       <td class="num" th:text="${row.number()}"></td>
@@ -28,8 +28,9 @@
         <td class="num" th:text="${@fmt.amount(t.amount(), t.currency())}"></td>
         <td class="num" th:text="${@fmt.amount(t.fee(), t.currency())}"></td>
         <td class="num" th:text="${@fmt.amount(t.tax(), t.currency())}"></td>
+        <td class="num" th:text="${t.currency() == 'KRW' ? '' : @fmt.rate(t.fxRate())}"></td>
       </th:block>
-      <td colspan="7" th:if="${t == null}">
+      <td colspan="8" th:if="${t == null}">
         <strong th:text="${row.problem()}"></strong><br>
         <code th:text="${#strings.listJoin(row.raw(), ', ')}"></code>
       </td>

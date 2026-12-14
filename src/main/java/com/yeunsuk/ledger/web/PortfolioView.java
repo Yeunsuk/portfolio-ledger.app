@@ -3,11 +3,14 @@ package com.yeunsuk.ledger.web;
 import com.yeunsuk.ledger.core.model.Account;
 import com.yeunsuk.ledger.core.model.DividendReport;
 import com.yeunsuk.ledger.core.model.DividendSummary;
+import com.yeunsuk.ledger.core.model.FxRate;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
 import com.yeunsuk.ledger.core.model.Market;
+import com.yeunsuk.ledger.core.model.MarketQuotes;
 import com.yeunsuk.ledger.core.model.Money;
 import com.yeunsuk.ledger.core.model.Portfolio;
 import com.yeunsuk.ledger.core.model.Position;
+import com.yeunsuk.ledger.core.model.PriceQuote;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -19,7 +22,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /** 화면 하나를 그리는 데 쓰는 계산 결과. */
-record PortfolioView(Portfolio portfolio, DividendReport dividends, LocalDate today) {
+record PortfolioView(Portfolio portfolio, DividendReport dividends, MarketQuotes quotes, LocalDate today) {
 
     /** 보유 현황 표의 한 줄. weight는 보유분이 없으면 빈 값. */
     record Row(Account account, Position position, Optional<BigDecimal> weight) {
@@ -87,6 +90,37 @@ record PortfolioView(Portfolio portfolio, DividendReport dividends, LocalDate to
 
     private Money weighedValue(Position position) {
         return weighsByMarketValue() ? position.krw().marketValue().orElseThrow() : position.krw().remainingCost();
+    }
+
+    List<InstrumentKey> heldInstruments() {
+        return rows().stream()
+                .filter(row -> !row.position().holding().isEmpty())
+                .map(Row::instrument)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    /** 평가에 쓴 시세의 기준일. 종목마다 다르면 "가장 이른 날 ~ 가장 늦은 날". */
+    Optional<String> priceAsOf() {
+        List<InstrumentKey> held = heldInstruments();
+        List<LocalDate> dates = quotes.prices().stream()
+                .filter(quote -> held.contains(quote.instrument()))
+                .map(PriceQuote::date)
+                .sorted()
+                .toList();
+        if (dates.isEmpty()) {
+            return Optional.empty();
+        }
+        LocalDate first = dates.getFirst();
+        LocalDate last = dates.getLast();
+        return Optional.of(first.equals(last) ? first.toString() : first + " ~ " + last);
+    }
+
+    /** 평가에 쓴 환율. 외화 종목을 보유하지 않으면 빈 목록. */
+    List<FxRate> fxRatesInUse() {
+        List<String> currencies = heldInstruments().stream().map(InstrumentKey::currency).toList();
+        return quotes.fxRates().stream().filter(rate -> currencies.contains(rate.currency())).toList();
     }
 
     /** 현재가나 환율이 없어 평가하지 못한 종목 코드. */

@@ -7,9 +7,12 @@ import com.yeunsuk.ledger.adapter.importer.ImportRow.Status;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.model.TransactionType;
+import java.math.BigDecimal;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -19,7 +22,8 @@ class StandardCsvParserTest {
     private static final String HEADER =
             "tradeDate,type,symbol,market,currency,quantity,price,amount,fee,tax,fxRate,memo\n";
 
-    private final StandardCsvParser parser = new StandardCsvParser();
+    private final StandardCsvParser parser = new StandardCsvParser((currency, date) ->
+            date.equals(LocalDate.of(2025, 2, 3)) ? Optional.of(new BigDecimal("1450.5")) : Optional.empty());
 
     @Test
     void 모든_열을_거래로_바꾼다() {
@@ -59,7 +63,8 @@ class StandardCsvParserTest {
             "2025/01/02,BUY,JNJ,US,USD,1,50,50,0,0,1300,|날짜는 yyyy-MM-dd 형식이어야 합니다: 2025/01/02",
             "2025-01-02,BUY,JNJ,US,USD,1,50,1E+05,0,0,1300,|총액(amount) 값이 숫자가 아닙니다: 1E+05",
             "2025-01-02,BUY,JNJ,US,USD,1,50,,0,0,1300,|총액(amount) 값이 없습니다",
-            "2025-01-02,BUY,JNJ,US,USD,1,50,50,0,0,,|환율(fxRate) 값이 없습니다",
+            "2025-01-02,BUY,JNJ,US,USD,1,50,50,0,0,,|환율(fxRate) 값이 없고 환율 표에도 2025-01-02 환율이 없습니다",
+            "2025-02-03,TRANSFER_IN,JNJ,US,USD,1,,50,0,0,,|입고는 원래 매수 당시의 평균 환율(fxRate)을 직접 적어야 합니다",
             "2025-01-02,BUY,JNJ,US,KRW,1,50,50,0,0,1300,|시장과 거래 통화가 맞지 않습니다",
             "2025-01-02,BUY,JNJ|열 개수가 머리글과 다릅니다"})
     void 해석하지_못한_행은_이유와_함께_알_수_없음으로_남긴다(String line, String problem) {
@@ -68,6 +73,13 @@ class StandardCsvParserTest {
         assertThat(rows).extracting(ImportRow::status).containsExactly(Status.UNKNOWN, Status.NEW);
         assertThat(rows.getFirst().problem()).isEqualTo(problem);
         assertThat(rows.getFirst().raw()).contains("JNJ");
+    }
+
+    @Test
+    void 환율이_비어_있으면_환율_표의_거래일_값을_쓴다() {
+        assertThat(single(HEADER + "2025-02-03,BUY,JNJ,US,,1,50,50,,,,").fxRate()).isEqualByComparingTo("1450.5");
+        // 파일에 환율이 있으면 그 값이 먼저다
+        assertThat(single(HEADER + "2025-02-03,BUY,JNJ,US,,1,50,50,,,1400,").fxRate()).isEqualByComparingTo("1400");
     }
 
     @Test

@@ -23,6 +23,8 @@ class DashboardController {
         model.addAttribute("total", view.portfolio().total());
         model.addAttribute("dividends", view.dividends());
         model.addAttribute("unpriced", view.unpricedSymbols());
+        model.addAttribute("priceAsOf", view.priceAsOf().orElse(null));
+        model.addAttribute("fxRates", view.fxRatesInUse());
         model.addAttribute("byMarketValue", view.weighsByMarketValue());
         model.addAttribute("shares", view.sharesByInstrument());
         model.addAttribute("marketShares", view.sharesByMarket(formats));

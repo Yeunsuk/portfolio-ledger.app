@@ -3,6 +3,7 @@ package com.yeunsuk.ledger.adapter.importer;
 import com.yeunsuk.ledger.adapter.input.TransactionText;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
+import com.yeunsuk.ledger.core.port.FxRateLookup;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
@@ -33,6 +34,12 @@ class StandardCsvParser {
             .setTrim(true)
             .get();
 
+    private final FxRateLookup fxRates;
+
+    StandardCsvParser(FxRateLookup fxRates) {
+        this.fxRates = fxRates;
+    }
+
     List<ImportRow> parse(long accountId, byte[] content) {
         try (CSVParser parser = CSVParser.parse(new StringReader(decode(content)), FORMAT)) {
             requireKnownColumns(parser.getHeaderNames());
@@ -47,7 +54,7 @@ class StandardCsvParser {
         }
     }
 
-    private static ImportRow parseRow(long accountId, CSVRecord record, SourceKeyGenerator sourceKeys) {
+    private ImportRow parseRow(long accountId, CSVRecord record, SourceKeyGenerator sourceKeys) {
         List<String> raw = record.toList();
         try {
             if (!record.isConsistent()) {
@@ -59,12 +66,12 @@ class StandardCsvParser {
         }
     }
 
-    private static Transaction toTransaction(long accountId, CSVRecord record, SourceKeyGenerator sourceKeys) {
+    private Transaction toTransaction(long accountId, CSVRecord record, SourceKeyGenerator sourceKeys) {
         TransactionText text = new TransactionText(value(record, "tradeDate"), value(record, "type"),
                 value(record, "symbol"), value(record, "market"), value(record, "currency"),
                 value(record, "quantity"), value(record, "price"), value(record, "amount"), value(record, "fee"),
                 value(record, "tax"), value(record, "fxRate"), value(record, "memo"));
-        Transaction transaction = text.toTransaction(0, accountId, TransactionSource.FILE, "");
+        Transaction transaction = text.toTransaction(0, accountId, TransactionSource.FILE, "", fxRates);
         return transaction.withSourceKey(sourceKeys.next(transaction));
     }
 

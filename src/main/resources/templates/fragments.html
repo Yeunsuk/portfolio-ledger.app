@@ -4,7 +4,18 @@
 <p class="notice" th:fragment="unpriced(symbols)" th:unless="${symbols.isEmpty()}">
   현재가나 환율이 없어 평가하지 못한 종목: <strong th:text="${#strings.listJoin(symbols, ', ')}"></strong>.
   평가액과 총손익은 "—"로 표시하고, 비중은 투자 원가로 계산합니다.
+  <a th:href="@{/settings}">시세·환율 입력</a>
 </p>
+<p class="hint" th:fragment="asOf" th:if="${priceAsOf != null or !fxRates.isEmpty()}">
+  기준:
+  <span th:if="${priceAsOf}" th:text="|시세 ${priceAsOf}|"></span>
+  <span th:each="rate : ${fxRates}" th:text="|· 환율 ${@fmt.rate(rate.rate())} (${rate.date()})|"></span>
+  <a th:href="@{/settings}">변경</a>
+</p>
+<label th:fragment="accountSelect(selected)" th:if="${accounts.size() > 1}">계좌
+  <select name="accountId">
+    <option th:each="a : ${accounts}" th:value="${a.id()}" th:text="${a.displayName()}" th:selected="${a.id() == selected}"></option>
+  </select></label>
 <p class="empty" th:fragment="empty">
   아직 거래가 없습니다.
   <a th:href="@{/transactions/new}">거래를 직접 입력</a>하거나 <a th:href="@{/import}">파일을 가져오세요</a>.

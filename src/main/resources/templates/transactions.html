@@ -18,18 +18,24 @@
           <option value="">전체</option>
           <option th:each="t : ${types}" th:value="${t}" th:text="${@fmt.type(t)}" th:selected="${t == type}"></option>
         </select></label>
+      <label th:if="${accountNames.size() > 1}">계좌
+        <select name="accountId">
+          <option value="">전체</option>
+          <option th:each="a : ${accountNames}" th:value="${a.key}" th:text="${a.value}" th:selected="${a.key == accountId}"></option>
+        </select></label>
       <button>조회</button>
       <a th:href="@{/transactions}">초기화</a>
     </form>
     <p class="hint" th:text="|${transactions.size()}건 / 전체 ${totalCount}건|"></p>
     <div class="scroll" th:unless="${transactions.isEmpty()}"><table>
       <thead><tr>
-        <th>거래일</th><th>유형</th><th>종목</th><th class="num">수량</th><th class="num">단가</th><th class="num">총액</th>
+        <th>거래일</th><th th:if="${accountNames.size() > 1}">계좌</th><th>유형</th><th>종목</th><th class="num">수량</th><th class="num">단가</th><th class="num">총액</th>
         <th class="num">수수료</th><th class="num">세금</th><th class="num">환율</th><th>출처</th><th>메모</th><th></th>
       </tr></thead>
       <tbody>
       <tr th:each="t : ${transactions}">
         <td class="nowrap" th:text="${t.tradeDate()}"></td>
+        <td th:if="${accountNames.size() > 1}" th:text="${accountNames.get(t.accountId())}"></td>
         <td class="nowrap" th:text="${@fmt.type(t.type())}"></td>
         <td th:text="${t.symbol()}"></td>
         <td class="num" th:text="${@fmt.quantity(t.quantity())}"></td>

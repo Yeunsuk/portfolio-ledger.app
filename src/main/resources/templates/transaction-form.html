@@ -5,6 +5,7 @@
 <section>
   <form class="entry" method="post" data-transaction-form
         th:action="${id == null ? '/transactions' : '/transactions/' + id}">
+    <th:block th:if="${id == null}"><label th:replace="~{fragments :: accountSelect(${accountId})}"></label></th:block>
     <label>거래일 <input type="date" name="tradeDate" required th:value="${text.tradeDate()}"></label>
     <label>유형
       <select name="type">
@@ -22,10 +23,11 @@
       <input name="amount" inputmode="decimal" autocomplete="off" th:value="${text.amount()}"></label>
     <label data-types="BUY SELL TRANSFER_IN FEE">수수료 <input name="fee" inputmode="decimal" autocomplete="off" th:value="${text.fee()}"></label>
     <label data-types="SELL DIVIDEND TAX_ADJUST">세금 <input name="tax" inputmode="decimal" autocomplete="off" th:value="${text.tax()}"></label>
-    <label data-markets="US">환율 (원/달러) <input name="fxRate" inputmode="decimal" autocomplete="off" th:value="${text.fxRate()}"></label>
+    <label data-markets="US">환율 (원/달러) <input name="fxRate" inputmode="decimal" autocomplete="off" placeholder="비우면 환율 표에서 찾음" th:value="${text.fxRate()}"></label>
     <label class="full">메모 <input name="memo" autocomplete="off" th:value="${text.memo()}"></label>
     <div class="full hints">
       <p data-types="BUY SELL">총액은 수수료와 세금을 빼기 전 금액이며 거래 통화(미국 종목은 달러)로 적습니다.</p>
+      <p data-types="BUY SELL DIVIDEND TRANSFER_OUT FEE TAX_ADJUST SPLIT" data-markets="US">환율을 비우면 <a th:href="@{/settings}">설정</a>의 환율 표에서 거래일 환율을 찾아 저장합니다. 나중에 환율 표를 고쳐도 저장된 거래는 바뀌지 않습니다.</p>
       <p data-types="DIVIDEND">거래일은 입금일, 총액은 세전 배당금입니다. 원천징수된 금액은 세금에 적습니다.</p>
       <p data-types="SPLIT">수량은 분할로 늘어난 주식 수입니다. 10주가 50주가 되었으면 40, 병합으로 줄었으면 음수로 적습니다.</p>
       <p data-types="TRANSFER_IN">총액은 원래 매수 원가입니다. 미국 종목의 환율은 입고일 환율이 아니라 <strong>원래 매수 당시의 평균 환율</strong>을 적습니다.</p>

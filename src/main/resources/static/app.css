@@ -76,8 +76,11 @@ button.expand[aria-expanded="true"]::before { content: "▾ "; }
 .badge.unknown { border-color: #dc3c3d; font-weight: 600; }
 code { font-size: 12px; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
-  nav { padding: 0 8px; gap: 0; }
-  nav a { padding: 12px 7px; font-size: 14px; }
+  nav { padding: 0 4px; gap: 0; }
+  nav a { padding: 12px 6px; font-size: 14px; }
   .tiles > div { padding: 12px; }
   .tiles dd { font-size: 19px; }
 }
+input.price { min-width: 90px; max-width: 140px; }
+.list { max-height: 320px; overflow-y: auto; }
+summary { cursor: pointer; margin: 12px 0; }

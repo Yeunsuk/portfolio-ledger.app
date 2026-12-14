@@ -5,6 +5,7 @@
   <th:block th:if="${empty}"><p th:replace="~{fragments :: empty}"></p></th:block>
   <th:block th:unless="${empty}">
     <p th:replace="~{fragments :: unpriced(${unpriced})}"></p>
+    <p th:replace="~{fragments :: asOf}"></p>
     <dl class="tiles">
       <div><dt>총평가액</dt><dd th:text="${@fmt.money(total.marketValue())}"></dd></div>
       <div><dt>총손익</dt>

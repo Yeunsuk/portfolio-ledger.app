@@ -3,11 +3,14 @@ package com.yeunsuk.ledger.web;
 import com.yeunsuk.ledger.core.calc.DividendAnalyzer;
 import com.yeunsuk.ledger.core.calc.PortfolioCalculator;
 import com.yeunsuk.ledger.core.model.Holding;
+import com.yeunsuk.ledger.core.model.InstrumentKey;
+import com.yeunsuk.ledger.core.model.LedgerException;
+import com.yeunsuk.ledger.core.model.MarketQuotes;
 import com.yeunsuk.ledger.core.model.Portfolio;
 import com.yeunsuk.ledger.core.model.Position;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.port.AccountRepository;
-import com.yeunsuk.ledger.core.port.MarketSnapshotProvider;
+import com.yeunsuk.ledger.core.port.MarketQuotesProvider;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
 import java.time.LocalDate;
 import java.util.List;
@@ -19,11 +22,11 @@ class PortfolioReader {
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
-    private final MarketSnapshotProvider market;
+    private final MarketQuotesProvider market;
     private final PortfolioCalculator calculator = new PortfolioCalculator();
     private final DividendAnalyzer dividendAnalyzer = new DividendAnalyzer();
 
-    PortfolioReader(AccountRepository accounts, TransactionRepository transactions, MarketSnapshotProvider market) {
+    PortfolioReader(AccountRepository accounts, TransactionRepository transactions, MarketQuotesProvider market) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.market = market;
@@ -31,12 +34,22 @@ class PortfolioReader {
 
     PortfolioView read() {
         List<Transaction> ledger = transactions.findAll();
-        Portfolio portfolio = calculator.calculate(accounts.findAll(), ledger, market.current());
+        MarketQuotes quotes = market.current().withoutPreSplitPrices(ledger);
+        Portfolio portfolio = calculator.calculate(accounts.findAll(), ledger, quotes.snapshot());
         List<Holding> holdings = portfolio.accounts().stream()
                 .flatMap(account -> account.positions().stream())
                 .map(Position::holding)
                 .toList();
         LocalDate today = LocalDate.now();
-        return new PortfolioView(portfolio, dividendAnalyzer.analyze(ledger, holdings, today), today);
+        return new PortfolioView(portfolio, dividendAnalyzer.analyze(ledger, holdings, today), quotes, today);
+    }
+
+    /** 현재가를 입력할 종목. 원장이 모순되어 보유분을 계산할 수 없으면 거래한 적이 있는 종목 전부. */
+    List<InstrumentKey> instrumentsToPrice() {
+        try {
+            return read().heldInstruments();
+        } catch (LedgerException e) {
+            return transactions.findAll().stream().map(Transaction::instrument).distinct().sorted().toList();
+        }
     }
 }

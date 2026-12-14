@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('설정', 'settings', ~{::section})}">
+<body>
+<section>
+  <div class="cards">
+    <article>
+      <h2>현재가</h2>
+      <p class="empty" th:if="${priceRows.isEmpty()}">보유 종목이 없습니다. <a th:href="@{/transactions/new}">거래 입력</a></p>
+      <th:block th:unless="${priceRows.isEmpty()}">
+        <form id="prices" class="filters" method="post" th:action="@{/settings/prices}">
+          <label>기준일 <input type="date" name="date" required th:max="${today}" th:value="${form.get('date') ?: today}"></label>
+          <button>현재가 저장</button>
+        </form>
+        <div class="scroll"><table>
+          <thead><tr><th>종목</th><th>새 현재가</th><th class="num">저장된 값</th><th>기준일</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="row : ${priceRows}" th:with="latest=${row.latest()}">
+            <th scope="row" th:text="${row.instrument().symbol()}"></th>
+            <td><input form="prices" inputmode="decimal" autocomplete="off" class="price"
+                       th:name="${row.field()}" th:value="${form.get(row.field())}"
+                       th:attr="aria-label=|${row.instrument().symbol()} 현재가|,placeholder=${row.instrument().currency() == 'KRW' ? '원' : '달러'}"></td>
+            <td class="num" th:text="${latest == null ? '—' : @fmt.amount(latest.price(), row.instrument().currency())}"></td>
+            <td class="nowrap"><th:block th:if="${latest}"><span th:text="${latest.date()}"></span><br>
+              <small th:text="|입력 ${@fmt.dateTime(latest.recordedAt())}|"></small></th:block></td>
+            <td><form class="inline" method="post" th:if="${latest}" th:action="@{/settings/prices/delete}"
+                      data-confirm="이 현재가를 삭제할까요? 이전에 입력한 값이 있으면 그 값을 씁니다.">
+              <input type="hidden" name="market" th:value="${row.instrument().market()}">
+              <input type="hidden" name="symbol" th:value="${row.instrument().symbol()}">
+              <input type="hidden" name="date" th:value="${latest.date()}">
+              <button class="link">삭제</button></form></td>
+          </tr>
+          </tbody>
+        </table></div>
+        <p class="hint">거래 통화로 적습니다. 비워 둔 종목은 바뀌지 않습니다. 액면분할이 있었다면 분할 뒤의 가격을 새로 입력해야 합니다.</p>
+      </th:block>
+    </article>
+    <article>
+      <h2>환율 <small>1달러당 원</small></h2>
+      <form class="filters" method="post" th:action="@{/settings/fx}">
+        <label>기준일 <input type="date" name="fxDate" required th:max="${today}" th:value="${form.get('fxDate') ?: today}"></label>
+        <label>환율 <input name="rate" required inputmode="decimal" autocomplete="off" th:value="${form.get('rate')}"></label>
+        <button>환율 저장</button>
+      </form>
+      <div class="scroll list" th:unless="${fxRates.isEmpty()}"><table>
+        <thead><tr><th>기준일</th><th class="num">환율</th><th>입력 시각</th><th></th></tr></thead>
+        <tbody>
+        <tr th:each="rate : ${fxRates}">
+          <td class="nowrap" th:text="${rate.date()}"></td>
+          <td class="num" th:text="${@fmt.amount(rate.rate(), 'KRW')}"></td>
+          <td class="nowrap" th:text="${@fmt.dateTime(rate.recordedAt())}"></td>
+          <td><form class="inline" method="post" th:action="@{/settings/fx/delete}" data-confirm="이 환율을 삭제할까요?">
+            <input type="hidden" name="date" th:value="${rate.date()}">
+            <button class="link">삭제</button></form></td>
+        </tr>
+        </tbody>
+      </table></div>
+      <p class="hint">가장 최근 환율로 평가합니다. 지난 날짜의 환율은 그날 거래에 환율을 적지 않았을 때 씁니다.
+        같은 날짜를 다시 저장하면 덮어씁니다.</p>
+    </article>
+    <article>
+      <h2>계좌</h2>
+      <form class="filters" method="post" th:each="a : ${accounts}" th:action="@{/settings/accounts/{id}(id=${a.id()})}">
+        <label><span th:text="|${a.broker()} · ${@fmt.accountType(a.type())}${a.isDefault() ? ' · 기본' : ''}|"></span>
+          <input name="name" required th:value="${a.displayName()}"></label>
+        <button>이름 변경</button>
+      </form>
+      <details>
+        <summary>계좌 추가</summary>
+        <form class="filters" method="post" th:action="@{/settings/accounts}">
+          <label>증권사 <input name="broker" required th:value="${form.get('broker')}"></label>
+          <label>유형
+            <select name="type"><option th:each="t : ${accountTypes}" th:value="${t}" th:text="${@fmt.accountType(t)}"></option></select></label>
+          <label>이름 <input name="displayName" required th:value="${form.get('displayName')}"></label>
+          <button>추가</button>
+        </form>
+        <p class="hint">계좌가 둘 이상이면 거래 입력, 가져오기, 거래내역에 계좌 선택이 나타납니다. 계좌번호는 적지 마세요.</p>
+      </details>
+    </article>
+  </div>
+</section>
+</body>
+</html>
