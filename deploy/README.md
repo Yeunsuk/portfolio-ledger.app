@@ -22,6 +22,13 @@
    sudo install -d -o 1000 -g 1000 -m 700 <DATA_DIR>/portfolio-ledger
    ```
 
+   해외 티커를 자동으로 찾으려면 NH 해외주식 종목마스터 파일을 이 폴더에 둔다. 컨테이너 안에서는 `/data/m_gtsstock.mst`로 보인다. 파일이 없으면 티커를 직접 입력한다. 새 종목이 안 찾히면 파일을 다시 받아 덮어쓰면 되고, 앱은 다음 가져오기 때 새 파일을 읽는다.
+
+   ```bash
+   curl -fsSo <DATA_DIR>/portfolio-ledger/m_gtsstock.mst https://www.nhplug.com/instruments/m_gtsstock.mst
+   sudo chown 1000:1000 <DATA_DIR>/portfolio-ledger/m_gtsstock.mst
+   ```
+
 3. 이 폴더의 파일을 `server-config/ledger/`에 복사하고 `.env`를 채운다. `.env`가 그 저장소의 `.gitignore`에 있는지 확인한다.
 
 4. 커밋한 상태에서 PC에서 이미지를 만들어 서버로 보낸다. 태그는 커밋 해시 앞 7자리다. CI/CD(M6.5)를 만들면 GHCR에서 받으므로 이 단계가 필요 없다.

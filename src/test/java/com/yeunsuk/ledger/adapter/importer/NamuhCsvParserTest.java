@@ -11,14 +11,18 @@ import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionType;
 import com.yeunsuk.ledger.core.port.IsinSymbolRepository;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** 실제 내보내기 파일과 열 구성만 같고 종목, 금액, 이름은 모두 지어낸 값이다. */
 class NamuhCsvParserTest {
@@ -45,7 +49,7 @@ class NamuhCsvParserTest {
                 public void save(String isin, String symbol) {
                     tickers.put(isin, symbol);
                 }
-            });
+            }, new InstrumentMaster(""));
 
     @Test
     void 오래된_거래부터_읽고_입금과_환전은_현금_흐름으로_읽는다() {
@@ -229,6 +233,32 @@ class NamuhCsvParserTest {
 
         assertThat(row.status()).isEqualTo(Status.UNKNOWN);
         assertThat(row.missing()).containsExactly(new MissingInfo.FxRate(LocalDate.of(2024, 3, 14)));
+    }
+
+    @Test
+    void 모르는_ISIN은_종목마스터_파일에서_티커를_찾고_사용자가_적은_티커가_먼저다(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("m_gtsstock.mst");
+        Files.write(file, InstrumentMasterTest.file(
+                InstrumentMasterTest.record("USA", "MASTER", ISIN, "가짜 배당 ETF"),
+                InstrumentMasterTest.record("USA", "OTHER", "US0000000028", "다른 가짜")));
+        NamuhCsvParser withMaster = new NamuhCsvParser((currency, date) -> Optional.ofNullable(rates.get(date)),
+                new IsinSymbolRepository() {
+                    @Override
+                    public Optional<String> findSymbol(String isin) {
+                        return Optional.ofNullable(tickers.get(isin));
+                    }
+
+                    @Override
+                    public void save(String isin, String symbol) {
+                        tickers.put(isin, symbol);
+                    }
+                }, new InstrumentMaster(file.toString()));
+        String other = DIVIDEND.replace(ISIN, "US0000000028");
+
+        List<ImportRow> rows = withMaster.parse(1, CsvFile.read((HEADER + other + DIVIDEND).getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(rows).extracting(ImportRow::status).containsOnly(Status.NEW);
+        assertThat(rows).extracting(row -> row.transaction().symbol()).containsExactly("FAKE", "OTHER");
     }
 
     @Test

@@ -85,10 +85,12 @@ class NamuhCsvParser {
 
     private final FxRateLookup fxRates;
     private final IsinSymbolRepository symbols;
+    private final InstrumentMaster master;
 
-    NamuhCsvParser(FxRateLookup fxRates, IsinSymbolRepository symbols) {
+    NamuhCsvParser(FxRateLookup fxRates, IsinSymbolRepository symbols, InstrumentMaster master) {
         this.fxRates = fxRates;
         this.symbols = symbols;
+        this.master = master;
     }
 
     static boolean accepts(CsvFile file) {
@@ -172,7 +174,8 @@ class NamuhCsvParser {
             if (!US_ISIN.matcher(code).matches()) {
                 throw new IllegalArgumentException("미국 종목의 ISIN이 아닙니다: " + code);
             }
-            symbol = symbols.findSymbol(code).orElse(null);
+            // 사용자가 적은 티커가 먼저다. 없으면 서버에 둔 종목마스터 파일에서 찾는다
+            symbol = symbols.findSymbol(code).or(() -> master.symbolOf(code)).orElse(null);
             if (symbol == null) {
                 missing.add(new MissingInfo.Ticker(code, record.get(NAME)));
             }

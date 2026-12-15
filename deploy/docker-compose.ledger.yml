@@ -23,6 +23,8 @@ services:
       DATA_GO_KR_API_KEY: ${DATA_GO_KR_API_KEY:-}
       NAMUH_PLUG_API_KEY: ${NAMUH_PLUG_API_KEY:-}
       NAMUH_PLUG_APP_SECRET: ${NAMUH_PLUG_APP_SECRET:-}
+      # LEDGER_DATA_DIR(/data)에 m_gtsstock.mst를 두면 해외 티커를 자동으로 찾는다. 컨테이너 안 경로다
+      LEDGER_INSTRUMENT_MASTER_PATH: ${LEDGER_INSTRUMENT_MASTER_PATH:-/data/m_gtsstock.mst}
     mem_limit: 512m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

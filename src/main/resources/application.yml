@@ -35,6 +35,9 @@ ledger:
   data-go-kr:
     # 공공데이터포털 인증키(금융위원회 주식시세정보). 비우면 국내 현재가를 자동으로 받지 않는다
     api-key: ${DATA_GO_KR_API_KEY:}
+  instrument-master:
+    # NH투자증권 해외주식 종목마스터 파일(m_gtsstock.mst) 경로. 있으면 해외 종목의 티커를 ISIN으로 찾는다. 비우거나 파일이 없으면 직접 입력한다
+    path: ${LEDGER_INSTRUMENT_MASTER_PATH:}
   namuh-plug:
     # NH투자증권 namuh PLUG 앱키·앱시크릿. 둘 중 하나라도 비우면 미국 현재가를 자동으로 받지 않는다
     api-key: ${NAMUH_PLUG_API_KEY:}
