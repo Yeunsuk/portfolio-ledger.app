@@ -1,3 +1,8 @@
 # 테스트는 실제 data/ledger.db를 건드리지 않고 매번 새 파일을 쓴다
 ledger:
   db-path: build/test-db/${random.uuid}.db
+  # 테스트는 실제 한국은행 서버를 부르지 않는다
+  ecos:
+    api-key: ""
+  data-go-kr:
+    api-key: ""

@@ -1,6 +1,9 @@
 spring:
   application:
     name: portfolio-ledger
+  config:
+    # 프로젝트 루트의 .env(Git 제외)에서 ECOS_API_KEY 같은 비밀값을 읽는다. 컨테이너에서는 환경변수로 준다
+    import: optional:file:.env[.properties]
   servlet:
     multipart:
       max-file-size: 5MB
@@ -26,3 +29,9 @@ management:
 ledger:
   # 컨테이너에서는 LEDGER_DB_PATH로 마운트 경로를 지정한다
   db-path: ${LEDGER_DB_PATH:data/ledger.db}
+  ecos:
+    # 한국은행 ECOS 인증키. 비우면 환율을 자동으로 받지 않는다
+    api-key: ${ECOS_API_KEY:}
+  data-go-kr:
+    # 공공데이터포털 인증키(금융위원회 주식시세정보). 비우면 국내 현재가를 자동으로 받지 않는다
+    api-key: ${DATA_GO_KR_API_KEY:}

@@ -19,6 +19,8 @@ services:
           create_host_path: false # 경로가 틀리면 빈 DB로 뜨지 않고 실패한다
     environment:
       TZ: Asia/Seoul
+      ECOS_API_KEY: ${ECOS_API_KEY:-}
+      DATA_GO_KR_API_KEY: ${DATA_GO_KR_API_KEY:-}
     mem_limit: 512m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

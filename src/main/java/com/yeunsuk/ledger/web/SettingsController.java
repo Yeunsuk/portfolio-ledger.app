@@ -1,6 +1,8 @@
 package com.yeunsuk.ledger.web;
 
 import com.yeunsuk.ledger.adapter.input.InputText;
+import com.yeunsuk.ledger.adapter.price.AutoFillFxRates;
+import com.yeunsuk.ledger.adapter.price.AutoFillPrices;
 import com.yeunsuk.ledger.core.model.AccountType;
 import com.yeunsuk.ledger.core.model.FxRate;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
@@ -51,13 +53,18 @@ class SettingsController {
     private final PriceQuoteRepository prices;
     private final FxRateRepository fxRates;
     private final AccountRepository accounts;
+    private final AutoFillFxRates autoFill;
+    private final AutoFillPrices autoFillPrices;
 
     SettingsController(PortfolioReader reader, PriceQuoteRepository prices, FxRateRepository fxRates,
-            AccountRepository accounts) {
+            AccountRepository accounts, AutoFillFxRates autoFill,
+            AutoFillPrices autoFillPrices) {
         this.reader = reader;
         this.prices = prices;
         this.fxRates = fxRates;
         this.accounts = accounts;
+        this.autoFill = autoFill;
+        this.autoFillPrices = autoFillPrices;
     }
 
     @GetMapping
@@ -176,6 +183,8 @@ class SettingsController {
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("priceRows", priceRows());
         model.addAttribute("fxRates", fxRates.findAll());
+        model.addAttribute("fxAutoFill", autoFill.enabled());
+        model.addAttribute("krPriceAutoFill", autoFillPrices.supports(new InstrumentKey(Market.KR, "000000")));
         model.addAttribute("accounts", accounts.findAll());
         model.addAttribute("accountTypes", AccountType.values());
         return "settings";

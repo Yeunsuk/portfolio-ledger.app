@@ -4,6 +4,7 @@ import com.yeunsuk.ledger.core.model.AccountType;
 import com.yeunsuk.ledger.core.model.CashFlowType;
 import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.Money;
+import com.yeunsuk.ledger.core.model.QuoteSource;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.model.TransactionType;
 import java.math.BigDecimal;
@@ -99,6 +100,14 @@ public class Formats {
             case BROKERAGE -> "위탁";
             case PENSION_SAVINGS -> "연금저축";
             case ISA -> "ISA";
+        };
+    }
+
+    public String quoteSource(QuoteSource source) {
+        return switch (source) {
+            case MANUAL -> "직접 입력";
+            case ECOS -> "한국은행";
+            case DATA_GO_KR -> "공공데이터포털";
         };
     }
 
