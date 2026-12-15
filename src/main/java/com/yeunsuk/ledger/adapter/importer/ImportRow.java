@@ -23,7 +23,9 @@ public record ImportRow(long number, Status status, Transaction transaction, Cas
         NEW,
         DUPLICATE,
         /** 거래로 해석하지 못한 행. 건너뛰지 않고 사용자에게 보여준다. */
-        UNKNOWN
+        UNKNOWN,
+        /** 종류는 알지만 저장할 것이 없는 행. 이유를 보여준다. */
+        SKIPPED
     }
 
     static ImportRow parsed(long number, Transaction transaction, List<String> raw) {
@@ -39,7 +41,11 @@ public record ImportRow(long number, Status status, Transaction transaction, Cas
                 cause instanceof MissingInfoException e ? e.missing() : List.of(), List.copyOf(raw));
     }
 
-    /** UNKNOWN이 아닌 행의 중복 방지 키. */
+    static ImportRow skipped(long number, String reason, List<String> raw) {
+        return new ImportRow(number, Status.SKIPPED, null, null, reason, List.of(), List.copyOf(raw));
+    }
+
+    /** NEW·DUPLICATE 행의 중복 방지 키. */
     String sourceKey() {
         return transaction != null ? transaction.sourceKey() : cashFlow.sourceKey();
     }

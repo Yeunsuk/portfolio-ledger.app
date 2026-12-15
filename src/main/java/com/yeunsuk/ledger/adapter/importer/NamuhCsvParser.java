@@ -46,7 +46,15 @@ class NamuhCsvParser {
     /** 미리보기에 보여줄 열. 사람 이름과 예수금이 든 열은 넣지 않는다. */
     private static final List<String> SHOWN = List.of(DATE, KIND, NAME, CODE, QUANTITY, PRICE, AMOUNT, SETTLED);
 
-    private record Kind(TransactionType type, Market market) {
+    /**
+     * @param taxSign 세금 출금·환급 행이면 거래금액을 tax에 넣을 부호(출금 1, 환급 -1). 나머지는 0
+     * @param memo    거래에 남길 메모
+     */
+    private record Kind(TransactionType type, Market market, int taxSign, String memo) {
+
+        Kind(TransactionType type, Market market) {
+            this(type, market, 0, "");
+        }
     }
 
     /** 실제 파일에서 확인한 거래 종류만 적는다. 나머지는 "알 수 없음"으로 보여준다. */
@@ -54,12 +62,22 @@ class NamuhCsvParser {
             "코스피매수", new Kind(TransactionType.BUY, Market.KR),
             "외화증권매수", new Kind(TransactionType.BUY, Market.US),
             "배당금", new Kind(TransactionType.DIVIDEND, Market.KR),
-            "외화배당금입금", new Kind(TransactionType.DIVIDEND, Market.US));
+            "외화배당금입금", new Kind(TransactionType.DIVIDEND, Market.US),
+            // 주식배당에서 1주가 안 되는 몫을 팔아 준 돈. 수량이 들어오지 않으므로 배당으로 본다
+            "외화단수주매각대금", new Kind(TransactionType.DIVIDEND, Market.US, 0, "단수주 매각대금"),
+            // 주식배당에 매긴 원천징수 세금과 그 환급
+            "외화세금출금", new Kind(TransactionType.TAX_ADJUST, Market.US, 1, "세금 출금"),
+            "외화제세금환급", new Kind(TransactionType.TAX_ADJUST, Market.US, -1, "세금 환급"));
+    /** 거래도 현금 흐름도 아닌 행. 수량과 금액이 모두 0일 때만 건너뛴다 */
+    private static final Map<String, String> SKIPPED = Map.of(
+            "외화배당주", "주식배당 기록이며 수량과 금액이 없습니다. 1주가 안 되는 몫은 단수주 매각대금으로 들어옵니다");
     private static final Map<String, CashFlowType> CASH_FLOWS = Map.of(
             "이체입금", CashFlowType.DEPOSIT,
             "오픈뱅킹은행입금이체", CashFlowType.DEPOSIT,
             "외화매수", CashFlowType.EXCHANGE,
-            "예탁금이용료", CashFlowType.INTEREST);
+            "예탁금이용료", CashFlowType.INTEREST,
+            "외화예탁금이용료", CashFlowType.INTEREST);
+    private static final String USD_INTEREST = "외화예탁금이용료";
 
     private static final Pattern COMPACT_DATE = Pattern.compile("(\\d{4})(\\d{2})(\\d{2})");
     private static final Pattern US_ISIN = Pattern.compile("US[A-Z0-9]{9}\\d");
@@ -89,23 +107,38 @@ class NamuhCsvParser {
                 if (!record.isConsistent()) {
                     throw new IllegalArgumentException("열 개수가 머리글과 다릅니다");
                 }
+                String skipped = SKIPPED.get(record.get(KIND));
+                if (skipped != null) {
+                    rows.add(skip(record, skipped, raw));
+                    continue;
+                }
                 CashFlowType cashFlowType = CASH_FLOWS.get(record.get(KIND));
                 if (cashFlowType == null) {
                     rows.add(ImportRow.parsed(record.getRecordNumber(),
                             transaction(accountId, record, lastExchange, sourceKeys), raw));
                     continue;
                 }
-                CashFlow flow = cashFlow(accountId, record, cashFlowType);
+                CashFlow flow = USD_INTEREST.equals(record.get(KIND))
+                        ? usdInterest(accountId, record) : cashFlow(accountId, record, cashFlowType);
                 if (cashFlowType == CashFlowType.EXCHANGE) {
                     lastExchange = flow;
                 }
-                rows.add(ImportRow.parsed(
-                        record.getRecordNumber(), flow.withSourceKey(sourceKeys.next(flow)), raw));
+                String sourceKey = USD_INTEREST.equals(record.get(KIND))
+                        ? sourceKeys.nextUsdInterest(flow, number(record, AMOUNT)) : sourceKeys.next(flow);
+                rows.add(ImportRow.parsed(record.getRecordNumber(), flow.withSourceKey(sourceKey), raw));
             } catch (IllegalArgumentException e) {
                 rows.add(ImportRow.unknown(record.getRecordNumber(), e, raw));
             }
         }
         return rows;
+    }
+
+    private static ImportRow skip(CSVRecord record, String reason, List<String> raw) {
+        if (number(record, QUANTITY).signum() != 0 || number(record, AMOUNT).signum() != 0
+                || number(record, SETTLED).signum() != 0) {
+            throw new IllegalArgumentException("수량이나 금액이 있는 " + record.get(KIND) + "은 아직 읽지 못합니다");
+        }
+        return ImportRow.skipped(record.getRecordNumber(), reason, raw);
     }
 
     /** 내보낸 파일은 최신 거래가 위에 있다. 사용자가 오래된 순으로 바꿔 저장한 파일은 그대로 읽는다. */
@@ -154,13 +187,24 @@ class NamuhCsvParser {
             throw new MissingInfoException(missing);
         }
 
-        BigDecimal deducted = deducted(record, type);
-        boolean buy = type == TransactionType.BUY;
-        Transaction transaction = new TransactionText(date.toString(), type.name(), symbol, market.name(), "",
-                record.get(QUANTITY), record.get(PRICE), record.get(AMOUNT),
-                buy ? deducted.toPlainString() : "0", buy ? "0" : deducted.toPlainString(), fxRate,
-                exchange.map(used -> used.date() + " 환전 환율").orElse(""))
-                .toTransaction(0, accountId, TransactionSource.FILE, "", fxRates);
+        String memo = exchange.map(used -> used.date() + " 환전 환율").orElse(kind.memo());
+        TransactionText text;
+        if (kind.taxSign() != 0) {
+            // 세금 출금·환급은 거래금액이 곧 세금이다
+            BigDecimal tax = number(record, AMOUNT);
+            if (tax.signum() <= 0 || tax.compareTo(number(record, SETTLED)) != 0) {
+                throw new IllegalArgumentException("세금 행의 거래금액과 정산금액이 다릅니다");
+            }
+            text = new TransactionText(date.toString(), type.name(), symbol, market.name(), "", "0", "0", "0", "0",
+                    tax.multiply(BigDecimal.valueOf(kind.taxSign())).toPlainString(), fxRate, memo);
+        } else {
+            BigDecimal deducted = deducted(record, type);
+            boolean buy = type == TransactionType.BUY;
+            text = new TransactionText(date.toString(), type.name(), symbol, market.name(), "",
+                    record.get(QUANTITY), record.get(PRICE), record.get(AMOUNT),
+                    buy ? deducted.toPlainString() : "0", buy ? "0" : deducted.toPlainString(), fxRate, memo);
+        }
+        Transaction transaction = text.toTransaction(0, accountId, TransactionSource.FILE, "", fxRates);
         // 티커를 고쳐 다시 올려도 같은 거래로 알아보도록 파일에 적힌 코드로 키를 만든다
         return transaction.withSourceKey(sourceKeys.next(transaction, code));
     }
@@ -189,6 +233,21 @@ class NamuhCsvParser {
             throw new IllegalArgumentException("입금의 거래금액과 정산금액이 다릅니다");
         }
         return new CashFlow(0, accountId, date(record, DATE), type, amount, tax, usd, "");
+    }
+
+    /**
+     * 달러 예수금 이용료. 이용료는 달러로, 세금은 원화로 적혀 있다. 원화 현금 흐름이라 입금일 환율로 바꿔 저장한다.
+     */
+    private CashFlow usdInterest(long accountId, CSVRecord record) {
+        LocalDate date = date(record, DATE);
+        BigDecimal usd = number(record, AMOUNT);
+        if (usd.compareTo(number(record, SETTLED)) != 0) {
+            throw new IllegalArgumentException("외화 이용료의 거래금액과 정산금액이 다릅니다");
+        }
+        BigDecimal rate = fxRates.rateOn(Market.US.currency(), date)
+                .orElseThrow(() -> new MissingInfoException(List.of(new MissingInfo.FxRate(date))));
+        BigDecimal krw = usd.multiply(rate).setScale(0, RoundingMode.HALF_UP);
+        return new CashFlow(0, accountId, date, CashFlowType.INTEREST, krw, number(record, TAX), BigDecimal.ZERO, "");
     }
 
     /** 원 단위로 잘린 금액으로 나눈 값이라 소수 둘째 자리까지만 쓴다. */

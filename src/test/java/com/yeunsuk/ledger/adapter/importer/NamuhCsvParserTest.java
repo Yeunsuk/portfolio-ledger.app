@@ -157,6 +157,80 @@ class NamuhCsvParserTest {
         assertThat(only(BUY.replace(ISIN, "JP0000000010"))).contains("ISIN이 아닙니다");
     }
 
+    /** 월 배당을 주식으로 주는 종목: 주식배당 기록, 세금 출금, 이틀 뒤 단수주 매각대금, 가끔 세금 환급 */
+    private static final String STOCK_DIVIDEND = "20240320,가짜 배당 ETF,US0000000010,0,0,0,0,0,0,0,0,0,,외화배당주,,0,20240320\n";
+    private static final String TAX_OUT = "20240320,가짜 배당 ETF,US0000000010,0,0,0.04,0.04,0,0,0,0,0,,외화세금출금,,8.96,20240320\n";
+    private static final String FRACTION = "20240322,가짜 배당 ETF,US0000000010,0,0,0.26,0.26,0,0,0,0,0,,외화단수주매각대금,,9.22,20240322\n";
+    private static final String REFUND = "20240325,가짜 배당 ETF,US0000000010,0,0,0.01,0.01,0,0,0,0,0,,외화제세금환급,,9.23,20240325\n";
+    /** 달러 이용료는 달러로, 세금은 원화로 적혀 있다 */
+    private static final String USD_INTEREST = "20240314,,,0,0,0.31,0.31,0,0,0,0,60,,외화예탁금이용료,,9.54,20240314\n";
+
+    @Test
+    void 주식배당은_건너뛰고_단수주_매각대금은_배당_세금은_세금_조정으로_읽는다() {
+        rates.put(LocalDate.of(2024, 3, 20), new BigDecimal("1320"));
+        rates.put(LocalDate.of(2024, 3, 22), new BigDecimal("1322"));
+        rates.put(LocalDate.of(2024, 3, 25), new BigDecimal("1325"));
+
+        List<ImportRow> rows = parse(REFUND + FRACTION + TAX_OUT + STOCK_DIVIDEND);
+
+        assertThat(rows).extracting(ImportRow::status)
+                .containsExactly(Status.SKIPPED, Status.NEW, Status.NEW, Status.NEW);
+        assertThat(rows.get(0).problem()).contains("주식배당");
+        assertThat(rows.get(1).transaction()).satisfies(tax -> {
+            assertThat(tax.type()).isEqualTo(TransactionType.TAX_ADJUST);
+            assertThat(tax.symbol()).isEqualTo("FAKE");
+            assertThat(tax.amount()).isEqualByComparingTo("0");
+            assertThat(tax.tax()).isEqualByComparingTo("0.04");
+            assertThat(tax.fxRate()).isEqualByComparingTo("1320");
+        });
+        assertThat(rows.get(2).transaction()).satisfies(fraction -> {
+            assertThat(fraction.type()).isEqualTo(TransactionType.DIVIDEND);
+            assertThat(fraction.amount()).isEqualByComparingTo("0.26");
+            assertThat(fraction.tax()).isEqualByComparingTo("0");
+            assertThat(fraction.memo()).isEqualTo("단수주 매각대금");
+        });
+        assertThat(rows.get(3).transaction()).satisfies(refund -> {
+            assertThat(refund.type()).isEqualTo(TransactionType.TAX_ADJUST);
+            assertThat(refund.tax()).isEqualByComparingTo("-0.01");
+        });
+    }
+
+    @Test
+    void 수량이나_금액이_있는_주식배당은_알_수_없음이다() {
+        assertThat(only(STOCK_DIVIDEND.replace("US0000000010,0,0,0,", "US0000000010,3,0,0,")))
+                .contains("아직 읽지 못합니다");
+    }
+
+    @Test
+    void 달러_이용료는_입금일_환율로_원화로_바꾸고_세금은_원화_그대로_쓴다() {
+        CashFlow interest = parse(USD_INTEREST).getFirst().cashFlow();
+
+        assertThat(interest.type()).isEqualTo(CashFlowType.INTEREST);
+        assertThat(interest.amountKrw()).isEqualByComparingTo("406"); // 0.31 × 1,310
+        assertThat(interest.taxKrw()).isEqualByComparingTo("60");
+        assertThat(interest.usd()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void 달러_이용료의_중복_방지_키는_환율이_바뀌어도_그대로다() {
+        String before = parse(USD_INTEREST).getFirst().sourceKey();
+        rates.put(LocalDate.of(2024, 3, 14), new BigDecimal("1400"));
+
+        ImportRow after = parse(USD_INTEREST).getFirst();
+
+        assertThat(after.cashFlow().amountKrw()).isEqualByComparingTo("434");
+        assertThat(after.sourceKey()).isEqualTo(before);
+    }
+
+    @Test
+    void 달러_이용료_환율이_없으면_채워_달라고_한다() {
+        rates.clear();
+        ImportRow row = parse(USD_INTEREST).getFirst();
+
+        assertThat(row.status()).isEqualTo(Status.UNKNOWN);
+        assertThat(row.missing()).containsExactly(new MissingInfo.FxRate(LocalDate.of(2024, 3, 14)));
+    }
+
     @Test
     void 미리보기에_사람_이름을_담지_않는다() {
         assertThat(parse(DEPOSIT.replace("이체입금", "처음 보는 입금") + DEPOSIT))

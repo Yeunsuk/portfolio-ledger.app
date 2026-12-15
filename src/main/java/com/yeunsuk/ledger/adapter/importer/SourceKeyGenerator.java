@@ -36,6 +36,12 @@ class SourceKeyGenerator {
                 "CASH_" + flow.type().name(), canonical(flow.amountKrw()), canonical(flow.usd())));
     }
 
+    /** 달러 이용료는 원화 금액이 환율에 따라 달라지므로 파일의 달러 금액으로 구분한다. */
+    String nextUsdInterest(CashFlow flow, BigDecimal usd) {
+        return key(String.join("\n", Long.toString(flow.accountId()), flow.date().toString(),
+                "CASH_" + flow.type().name() + "_USD", canonical(usd)));
+    }
+
     private String key(String content) {
         int occurrence = occurrences.merge(content, 1, Integer::sum);
         return sha256(content + "\n" + occurrence);
