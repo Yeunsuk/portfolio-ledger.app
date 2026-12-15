@@ -367,13 +367,37 @@ public interface BrokerClient {
 
 - 1순위: **NH투자증권 namuh PLUG** (현재 사용 증권사). 계좌 보유자가 신청하는 Open API이고 해외주식을 지원한다고 안내되어 있다. 다만 REST인지, 과거 거래·배당 내역 조회를 지원하는지는 **아직 확인하지 않았다**. 구현 전에 공식 문서(서비스가 llms.txt, Python SDK, MCP를 제공한다고 안내)부터 읽고 가능 여부를 정한다.
 - 거래내역 조회를 지원하지 않으면, 증권사 API는 **잔고 대조와 현재가 조회용**으로만 쓰고 거래내역은 파일로 받는다.
+
+#### 8.1.1 namuh PLUG 조사 결과 (2026-12-15, 해외 일봉은 실제 키로 확인)
+
+출처: GitHub `PLUG-OpenAPI`(nhplug-sdk, nhplug-mcp), `https://www.nhplug.com/llms.txt`, `https://www.nhplug.com/openapi-docs/gbstock/llms-full.txt`(2026-12-03 판).
+
+- **방식**: REST(HTTP/JSON). 모든 호출이 `POST`이고 요청은 `Input_0`, 응답은 `Output_0`/`Output_1`과 `rsp_cd`·`rsp_msg`로 온다. 실시간은 WebSocket이며 이 앱은 쓰지 않는다.
+- **주소**: 운영은 `https://api.nhplug.com:8443`, 모의투자는 `https://moapi.nhplug.com:8443`. 해외 시세는 운영에만 있다.
+- **인증**: 포털(`www.nhplug.com`)에서 앱키와 앱시크릿을 신청한다. `POST /oauth2/token`(`grant_type=client_credentials`, `scope=oob`)으로 24시간짜리 Bearer 토큰을 받는다. **재발급하면 보안 알림이 가므로** 토큰을 저장해 두고 401일 때만 다시 받는다.
+- **유량**: REST는 초당 5건까지.
+- **미국 현재가**: 두 가지가 있다.
+  - `POST /gbstock/quote/v1/period`(일봉) 요청: `iem_cd`(티커), `end_dt`, `count`, `gubun=3`(일), `maxavg=0`, `xtick=0001`, `today_cls=0`, `market_cls=1`(정규장).
+  - 일봉 응답: `Output_1[]`(최신순)의 `trade_date`, `close_prc`. 거래소 코드는 받지 않는다. **8.2의 "전 영업일 종가" 방식과 맞으므로 이것을 쓴다.**
+  - `POST /gbstock/quote/v1/current`: `trdprc`(현재가), `trade_date`, `marketperiod_cls`(장 구분)를 준다. 시각은 미국 동부 기준이다.
+  - 실시간 호가·체결(WebSocket `RH`·`RC`)만 유료 시세 약정이 필요하다고 적혀 있다. REST 시세 요금은 문서에 없다.
+- **잔고·거래**:
+  - 잔고: `/gbstock/inquiry/v1/balance`.
+  - 거래: `/gbstock/inquiry/v1/dailyTransaction`.
+  - 손익: `/common/inquiry/v1/periodPnl`.
+  - 배당 전용 API는 없다. `totalTransaction`에 배당이 들어 있는지는 모른다. 따라서 거래내역은 지금처럼 파일로 받고, 잔고 대조(F10)는 나중에 검토한다.
+- **확인 못 한 것**:
+  - API 이용약관과 개인 사용 제한.
+  - 장이 닫혀 있을 때의 응답.
+  - 신청 자격.
+- **구현**: `PlugPriceSource`(PriceSource, Market US). 8.2.3 참고.
 - 증권사를 바꾸면 BrokerClient 구현체만 추가한다 (한국투자증권 KIS, KB증권 Open API 등).
 
 ### 8.2 시세·환율 (F6, F7)
 
 | 제공자 | 1단계 | 2단계 |
 | --- | --- | --- |
-| 현재가 | 화면에서 수동 입력 | 국내 주식 **구현됨**: 공공데이터포털 (8.2.2). 미국: 증권사 API 또는 다른 시세 API |
+| 현재가 | 화면에서 수동 입력 | 국내 주식 **구현됨**: 공공데이터포털 (8.2.2). 미국 **구현됨**: namuh PLUG 해외 일봉 (8.2.3) |
 | 환율 | 수동 입력, 거래내역 파일의 환율 | **구현됨**: 한국은행 ECOS 일별 매매기준율 (8.2.1) |
 
 - 1단계에서는 종목마다, 통화마다 **날짜가 가장 늦은 값**으로 평가한다. 오래된 값이어도 쓰고 기준일을 화면에 표시한다. 미래 날짜는 받지 않는다.
@@ -400,6 +424,19 @@ public interface BrokerClient {
 - 화면을 열 때 거래한 적 있는 국내 종목마다 3시간에 한 번 묻는다. 새로 가져온 종목은 바로 묻는다.
 - 저장된 가격이 같은 날짜이거나 더 최근이면(직접 입력 포함) 저장하지 않는다.
 - 실패하면 경고 로그를 남기고 1분 동안 묻지 않는다. 인증키는 예외 메시지와 로그에 넣지 않는다.
+
+### 8.2.3 namuh PLUG 미국 주식 현재가
+
+- 해외 일봉 `POST /gbstock/quote/v1/period`에서 최신순으로 받은 `Output_1`의 첫 종가(`close_prc`)와 날짜(`trade_date`)를 쓴다. 요청은 `end_dt`(뉴욕 기준 오늘), `count=5`, `gubun=3`(일), `market_cls=1`(정규장)이다.
+- **전 영업일 종가**만 쓴다. 뉴욕 시각 16:30 전에는 오늘 일봉이 장중 값이므로 건너뛴다.
+- 비밀값은 `NAMUH_PLUG_API_KEY`, `NAMUH_PLUG_APP_SECRET`이다. 둘 중 하나라도 비어 있으면 자동 조회를 끈다.
+- 토큰 처리:
+  - 토큰은 메모리에만 둔다. 만료 1분 전까지 다시 쓰고, 401이 오면 한 번만 다시 받는다.
+  - 앱을 재시작하면 토큰을 새로 받는다. 이때 보안 알림이 한 번 간다.
+- 실패 처리:
+  - 초당 5건 한도를 넘거나(429) 다른 오류가 나면 경고 로그를 남기고 1분 동안 묻지 않는다. 이는 `AutoFillPrices` 규칙을 따른다.
+  - 예외 메시지에는 HTTP 상태만 넣는다. 토큰 요청 주소에 앱키와 시크릿이 들어 있기 때문이다.
+- 묻는 주기, 저장 규칙, 직접 입력 우선은 8.2.2와 같다.
 
 ## 9. 화면
 

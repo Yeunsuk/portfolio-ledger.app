@@ -108,6 +108,7 @@ public class Formats {
             case MANUAL -> "직접 입력";
             case ECOS -> "한국은행";
             case DATA_GO_KR -> "공공데이터포털";
+            case NAMUH_PLUG -> "나무 PLUG";
         };
     }
 

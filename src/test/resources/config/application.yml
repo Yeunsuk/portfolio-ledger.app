@@ -6,3 +6,7 @@ ledger:
     api-key: ""
   data-go-kr:
     api-key: ""
+  # .env에 PLUG 키가 있어도 테스트는 실제 PLUG 서버를 부르지 않는다 (토큰 발급마다 보안 알림)
+  namuh-plug:
+    api-key: ""
+    app-secret: ""
