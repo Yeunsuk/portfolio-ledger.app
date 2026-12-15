@@ -17,6 +17,12 @@ server:
       cookie:
         same-site: lax
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health # 나머지 관리 기능은 열지 않는다
+
 ledger:
   # 컨테이너에서는 LEDGER_DB_PATH로 마운트 경로를 지정한다
   db-path: ${LEDGER_DB_PATH:data/ledger.db}

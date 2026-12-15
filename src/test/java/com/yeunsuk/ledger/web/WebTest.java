@@ -244,6 +244,12 @@ class WebTest {
         assertThat(page("/cash")).contains("아직 기록이 없습니다");
     }
 
+    @Test
+    void 관리_기능은_상태_확인만_연다() throws Exception {
+        assertThat(page("/actuator/health")).contains("\"status\":\"UP\"").doesNotContain("ledger.db");
+        mvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
+    }
+
     private String preview(MockHttpSession session) throws Exception {
         return mvc.perform(get("/import/preview").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

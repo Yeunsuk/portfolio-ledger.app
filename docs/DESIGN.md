@@ -1,8 +1,13 @@
-# portfolio-ledger 설계서 (v0.9)
+# portfolio-ledger 설계서 (v0.10)
 
 > 저장소 이름: `portfolio-ledger` — 거래 원장(ledger)만 저장하고 나머지는 모두 계산한다는 설계 원칙에서 따온 이름
 
 > 이전 버전(배당 재투자 프로그램)에서 자동 매수, 재투자 판단, 모의 계좌, 스케줄러 기능을 모두 뺀 **읽기 전용** 프로그램이다.
+
+**v0.10 변경 요약**
+
+- Dockerfile과 배포 파일 구현. 앱 저장소 `deploy/`에 자리표시자로 된 원본을 두고 서버의 `server-config/ledger/`에 복사한다 (11장)
+- DB 백업·스냅샷을 두지 않는다. 거래내역은 증권사에서 다시 받을 수 있다 (11장)
 
 **v0.9 변경 요약**
 
@@ -78,7 +83,7 @@
 | 언어 | Java 21 | 사용자가 Java/Kotlin에 익숙함, 과제 코드의 Money 등 재사용 가능 |
 | 프레임워크 | Spring Boot 4.1 | 웹 화면, 파일 업로드, DB 연동을 한 번에 해결. 다른 프로젝트와 같은 스택이라 Dockerfile·배포 방식 재사용 |
 | 화면 | Thymeleaf + htmx + Chart.js (서버 렌더링) | 프런트엔드 빌드 도구 없이 단순하게. 정렬·행 펼치기·미리보기 갱신은 htmx로 부분 렌더링 |
-| DB | SQLite (파일 1개) | 개인용, 별도 DB 컨테이너 불필요, 백업이 파일 스냅샷으로 끝남 |
+| DB | SQLite (파일 1개) | 개인용, 별도 DB 컨테이너 불필요, 설치·관리가 간단함 |
 | 데이터 접근 | Spring `JdbcClient` + Flyway (JPA/Hibernate 쓰지 않음) | SQLite는 Hibernate 공식 방언이 아니라 커뮤니티 방언이 필요하고 날짜·ID 생성에서 문제가 생기기 쉽다. 테이블이 적어 SQL 직접 작성이 더 단순 |
 | 빌드 | Gradle (Wrapper 포함) | |
 | 실행 | PC에서 개발, 홈서버(Linux, Docker)에서 상시 실행 | 홈서버에서 이미 Docker로 서비스를 운영 중 (11장) |
@@ -419,6 +424,8 @@ public interface BrokerClient {
 | 메모리 | `--memory 512m`, JVM은 `-XX:MaxRAMPercentage=75`. 서버의 다른 서비스와 메모리를 나눠 쓴다 |
 | 타임존 | `TZ=Asia/Seoul` |
 | 헬스체크 | Spring Actuator `/actuator/health`만 노출 |
+| 실행 사용자 | root가 아닌 `.env`의 `LEDGER_UID:LEDGER_GID`. 데이터 폴더 소유자와 같아야 한다 |
+| 백업 | 하지 않는다. DB를 잃으면 증권사 거래내역을 다시 가져온다. 직접 적은 티커, 환율, 현재가, 수동 입력 거래는 다시 넣는다 |
 | 모니터링 | 상태 확인 주소를 모니터링 도구에 등록. 배포 결과는 ntfy로 알림 (11.1) |
 | 재시작 | `restart: unless-stopped` |
 
@@ -434,7 +441,7 @@ flowchart LR
     PUSH["main에 push / PR"] --> TEST["test 잡<br>gradle test"]
     TEST -->|main만| BUILD["build-and-push 잡<br>GHCR push<br>태그: latest, sha-xxxxxxx"]
     BUILD --> DEPLOY["deploy 잡<br>시크릿 검사 → Tailscale 접속<br>→ SSH → deploy.sh sha-xxxxxxx"]
-    DEPLOY --> SRV["홈서버 server-config/ledger/<br>스냅샷 → pull → up -d → 헬스체크 → ntfy"]
+    DEPLOY --> SRV["홈서버 server-config/ledger/<br>pull → up -d → 헬스체크 → ntfy"]
 ```
 
 **파일 배치**
@@ -442,6 +449,7 @@ flowchart LR
 | 저장소 | 경로 | 내용 |
 | --- | --- | --- |
 | portfolio-ledger | `.github/workflows/deploy.yml` | test → build-and-push → deploy |
+| portfolio-ledger | `deploy/` | 아래 `ledger/` 파일의 원본과 설치 안내. 실제 값은 적지 않는다 |
 | portfolio-ledger | `Dockerfile` | multi-stage (Gradle → `eclipse-temurin:21-jre`) |
 | server-config | `ledger/docker-compose.ledger.yml` | 이미지 `ghcr.io/<user>/portfolio-ledger:${IMAGE_TAG}`, 포트·마운트·메모리 등 11장 표의 값 |
 | server-config | `ledger/deploy.sh` | 서버에서 실행되는 배포 스크립트 (아래) |
@@ -552,11 +560,10 @@ jobs:
 SSH 키의 `command=` 강제 명령으로 실행되며, 태그는 `$SSH_ORIGINAL_COMMAND`로 받는다.
 
 1. 태그가 `^sha-[0-9a-f]{7}$`인지 검사. 아니면 즉시 종료
-2. SQLite 스냅샷 (`.backup`, 11장 백업과 같은 명령). Flyway 마이그레이션이 실패해도 되돌릴 수 있게 한다
-3. `.env`의 `IMAGE_TAG`를 새 태그로 바꾸고 `docker compose -p ledger -f docker-compose.ledger.yml pull && ... up -d`
-4. `/actuator/health`가 UP이 될 때까지 최대 60초 대기. 실패하면 0이 아닌 코드로 끝낸다 ("완료"를 무조건 출력하지 않는다)
-5. `docker image prune -f`
-6. 결과(성공/실패, 태그)를 ntfy `<NTFY_TOPIC>` 토픽으로 알림
+2. 이미지가 서버에 없으면 pull. 실패하면 실행 중인 앱과 `.env`는 그대로 둔다
+3. `.env`의 `IMAGE_TAG`를 새 태그로 바꾸고 `docker compose up -d --wait`로 헬스체크가 통과할 때까지 최대 90초 대기. 실패하면 로그와 이전 태그를 출력하고 0이 아닌 코드로 끝낸다 ("완료"를 무조건 출력하지 않는다). 자동으로 롤백하지는 않는다
+4. `docker image prune -f`
+5. 결과(성공/실패, 태그)를 ntfy `<NTFY_TOPIC>` 토픽으로 알림
 
 `.env`에 마지막 배포 태그가 남으므로, 서버에서 수동으로 `docker compose up -d`를 해도 같은 버전이 뜬다.
 
@@ -596,7 +603,7 @@ SSH 키의 `command=` 강제 명령으로 실행되며, 태그는 `$SSH_ORIGINAL
 | M3 | 웹 화면 (대시보드, 보유 현황, 배당, 거래내역) | 브라우저에서 수동 입력한 거래로 현황 확인 |
 | M4 | 시세·환율 수동 입력, 원화 환산과 환차손익 | 국내·미국 혼합 포트폴리오가 원화로 합산되고, 미국 종목에 환차손익 표시 |
 | M5 | 나무 거래내역 가져오기 (국내, 해외) | 실제 내보내기 파일 가져오기 성공, 계산한 보유 수량이 파일의 잔고와 일치 |
-| M6 | Docker 이미지, 홈서버 배포 (11장) | 처음에는 수동 `deploy.sh`로 배포. LAN·Tailscale 양쪽에서 접속, 상태 모니터 등록, `backup.sh`에 스냅샷 추가 후 복원 확인 |
+| M6 | Docker 이미지, 홈서버 배포 (11장) | 처음에는 수동 `deploy.sh`로 배포. LAN·Tailscale 양쪽에서 접속, 상태 모니터 등록 |
 | M6.5 | CI/CD (11.1) | main에 push하면 테스트 → GHCR 푸시 → 홈서버 배포 → ntfy 알림까지 자동. 이전 sha로 `workflow_dispatch`를 실행해 롤백되는 것 확인 |
 | M7 | namuh PLUG 조사 → BrokerClient 구현 또는 잔고 대조만 | 조사 결과를 이 문서 8.1에 기록 |
 

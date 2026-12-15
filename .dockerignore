@@ -1,0 +1,7 @@
+# 거래내역과 비밀값이 이미지에 들어가지 않도록 빌드에 필요한 것만 허용한다
+*
+!gradlew
+!gradle
+!build.gradle
+!settings.gradle
+!src/main
