@@ -56,6 +56,7 @@ th[aria-sort="ascending"] a::after { content: " ↑"; }
 .detail-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0; }
 .notice { background: var(--surface); border: 1px solid var(--grid); border-left: 4px solid var(--accent); border-radius: 4px; padding: 10px 12px; }
 .notice.error { border-left-color: #dc3c3d; }
+.asset-view { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); text-align: right; }
 .empty { color: var(--ink-2); padding: 24px 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 0 0 12px; }
 p.filters a { padding: 4px 12px; border: 1px solid var(--axis); border-radius: 16px; color: var(--ink); text-decoration: none; }

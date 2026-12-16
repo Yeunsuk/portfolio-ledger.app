@@ -23,6 +23,11 @@
   </nav>
 </header>
 <main>
+  <div class="asset-view" th:with="view=${assetView}" th:if="${assetView != null}">
+    <th:block th:if="${view.demo()}">샘플 데이터 표시 중 · <a th:href="@{/settings#my-assets}">내 자산 보기</a></th:block>
+    <th:block th:unless="${view.demo()}">내 자산 표시 중 · [[${view.shownUntil()}]]까지
+      <form class="inline" method="post" th:action="@{/assets/hide}"><button class="link">가리기</button></form></th:block>
+  </div>
   <h1 th:text="${title}">제목</h1>
   <p class="notice" role="status" th:if="${notice}" th:text="${notice}"></p>
   <p class="notice error" role="alert" th:if="${error}" th:text="${error}"></p>

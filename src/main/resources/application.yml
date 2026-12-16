@@ -26,8 +26,14 @@ management:
     web:
       exposure:
         include: health # 나머지 관리 기능은 열지 않는다
+  health:
+    db:
+      # 기본 검사는 실제 DB와 샘플 DB 연결을 따로 잡아 거래 중인 연결을 기다린다. LedgerDbHealth로 대신한다
+      enabled: false
 
 ledger:
+  # 평소에는 샘플 데이터를 보여 주고, 설정의 "내 자산 보기"를 누르면 30분 동안 실제 자산을 보여 준다
+  hide-assets: ${LEDGER_HIDE_ASSETS:true}
   # 컨테이너에서는 LEDGER_DB_PATH로 마운트 경로를 지정한다
   db-path: ${LEDGER_DB_PATH:data/ledger.db}
   ecos:

@@ -1,5 +1,6 @@
 package com.yeunsuk.ledger.adapter.price;
 
+import com.yeunsuk.ledger.adapter.persistence.DataView;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
 import com.yeunsuk.ledger.core.model.PriceQuote;
 import com.yeunsuk.ledger.core.port.PriceQuoteRepository;
@@ -59,7 +60,8 @@ public class AutoFillPrices {
     /** @param instruments 인증키가 없거나 쉬는 중이면 부르지 않는다 */
     public synchronized void refresh(Supplier<? extends Collection<InstrumentKey>> instruments) {
         Instant now = clock.instant();
-        if (sources.isEmpty() || now.isBefore(pausedUntil)) {
+        // 샘플 데이터를 보는 중에는 묻지 않는다. 같은 종목을 실제 자산에서 3시간 동안 못 묻게 된다
+        if (sources.isEmpty() || now.isBefore(pausedUntil) || DataView.isDemo()) {
             return;
         }
         List<InstrumentKey> due = instruments.get().stream()

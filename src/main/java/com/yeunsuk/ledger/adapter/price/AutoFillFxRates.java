@@ -5,6 +5,7 @@ import com.yeunsuk.ledger.core.port.FxRateLookup;
 import com.yeunsuk.ledger.core.port.FxRateRepository;
 import com.yeunsuk.ledger.core.port.FxRateSource;
 import com.yeunsuk.ledger.core.port.QuoteFetchException;
+import com.yeunsuk.ledger.adapter.persistence.DataView;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -64,7 +65,8 @@ public class AutoFillFxRates implements FxRateLookup {
     @Override
     public synchronized Optional<BigDecimal> rateOn(String currency, LocalDate date) {
         Optional<BigDecimal> stored = repository.rateOn(currency, date);
-        if (stored.isPresent() || date.isAfter(LocalDate.now(clock))) {
+        // 샘플 데이터를 보는 중에는 외부에서 받지 않는다. 받은 값이 샘플 DB에 들어가고 조회 주기만 쓰게 된다
+        if (stored.isPresent() || date.isAfter(LocalDate.now(clock)) || DataView.isDemo()) {
             return stored;
         }
         return fetch(currency, date.minusDays(HOLIDAY_DAYS), date).stream()
@@ -81,7 +83,7 @@ public class AutoFillFxRates implements FxRateLookup {
         Instant now = clock.instant();
         Optional<LocalDate> latest = repository.findLatest().stream()
                 .filter(rate -> rate.currency().equals(currency)).map(FxRate::date).findFirst();
-        if (source.isEmpty() || latest.filter(date -> !date.isBefore(today)).isPresent() || now.isBefore(nextCurrentCheck)) {
+        if (source.isEmpty() || DataView.isDemo() || latest.filter(date -> !date.isBefore(today)).isPresent() || now.isBefore(nextCurrentCheck)) {
             return;
         }
         nextCurrentCheck = now.plus(CURRENT_INTERVAL);
