@@ -3,6 +3,7 @@ package com.yeunsuk.ledger.adapter.importer;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
@@ -41,7 +42,18 @@ class InstrumentMaster {
     private boolean missingLogged;
 
     InstrumentMaster(@Value("${ledger.instrument-master.path:}") String path) {
-        this.path = path == null || path.isBlank() ? null : Path.of(path.strip());
+        this.path = path == null || path.isBlank() ? null : toPath(path.strip());
+    }
+
+    /** 경로를 잘못 적어도 앱은 뜨고, 티커는 지금처럼 묻는다. */
+    private static Path toPath(String value) {
+        try {
+            return Path.of(value);
+        } catch (InvalidPathException e) {
+            log.warn("종목마스터 파일 경로가 올바르지 않아 해외 티커를 자동으로 찾지 않습니다: {}. "
+                    + ".env에서는 따옴표 없이 / 로 적습니다 (예: C:/Users/me/m_gtsstock.mst)", value);
+            return null;
+        }
     }
 
     /** @return 마스터 파일에 있는 미국 종목의 티커 */

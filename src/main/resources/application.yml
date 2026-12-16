@@ -3,6 +3,7 @@ spring:
     name: portfolio-ledger
   config:
     # 프로젝트 루트의 .env(Git 제외)에서 ECOS_API_KEY 같은 비밀값을 읽는다. 컨테이너에서는 환경변수로 준다
+    # .env는 properties 형식이라 따옴표를 붙이지 않고, 경로의 \ 는 지워지므로 / 로 적는다
     import: optional:file:.env[.properties]
   servlet:
     multipart:

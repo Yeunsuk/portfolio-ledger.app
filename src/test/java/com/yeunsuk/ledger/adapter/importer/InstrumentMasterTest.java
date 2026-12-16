@@ -50,6 +50,8 @@ class InstrumentMasterTest {
     void 경로가_비었거나_파일이_없으면_찾지_않는다() {
         assertThat(new InstrumentMaster("").symbolOf("US0000000010")).isEmpty();
         assertThat(new InstrumentMaster(dir.resolve("none.mst").toString()).symbolOf("US0000000010")).isEmpty();
+        // .env에 따옴표를 붙여 적은 경우. 앱이 뜨지 못하면 안 된다
+        assertThat(new InstrumentMaster("\"C:Usersm_gtsstock.mst\"").symbolOf("US0000000010")).isEmpty();
     }
 
     @Test
