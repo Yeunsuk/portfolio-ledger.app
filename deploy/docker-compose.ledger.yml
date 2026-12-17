@@ -25,6 +25,8 @@ services:
       NAMUH_PLUG_APP_SECRET: ${NAMUH_PLUG_APP_SECRET:-}
       # LEDGER_DATA_DIR(/data)에 m_gtsstock.mst를 두면 해외 티커를 자동으로 찾는다. 컨테이너 안 경로다
       LEDGER_INSTRUMENT_MASTER_PATH: ${LEDGER_INSTRUMENT_MASTER_PATH:-/data/m_gtsstock.mst}
+      # 평소 샘플 데이터를 보여 주고 "내 자산 보기"를 누르면 30분 동안 실제 자산을 보여 준다. false면 늘 실제 자산
+      LEDGER_HIDE_ASSETS: ${LEDGER_HIDE_ASSETS:-true}
     mem_limit: 512m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
