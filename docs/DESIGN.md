@@ -635,7 +635,13 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST" "$TAG"
 ```
 
-- 액션 버전은 다른 프로젝트의 워크플로와 맞춘다. 버전은 구현할 때 실제 최신 메이저를 확인한다.
+- 위는 설계 때의 골격이다. 실제 파일은 `.github/workflows/deploy.yml`이고, 구현하며 바꾼 점은 아래와 같다.
+  - 액션은 2026-12 기준 최신 메이저를 쓴다: checkout v7, setup-java v6, setup-buildx v4, login v4, metadata v6, build-push v7, tailscale v4, upload-artifact v7.
+  - 이미지 이름은 `ghcr.io/yeunsuk/portfolio-ledger`로 고정한다. 저장소 이름에 대문자가 있어 `github.repository`를 쓰면 `deploy.sh`의 이름과 달라질 수 있다.
+  - 태그는 `type=sha` 대신 직접 만든 `sha-${GITHUB_SHA::7}`을 쓴다. 배포 잡에 넘기는 값과 같은 문자열이 되게 한다.
+  - 빌드는 GitHub Actions 캐시(`type=gha`)로 Gradle 의존성 단계를 재사용한다.
+  - 테스트가 실패하면 테스트 보고서를 7일 동안 올린다.
+  - deploy 잡은 `concurrency`로 한 번에 하나만 돈다. Tailscale OAuth 시크릿도 시작할 때 검사한다.
 - 배포는 **`latest`가 아니라 `sha-xxxxxxx` 태그**로 한다. `workflow_dispatch`에 이전 태그를 넣어 실행하면 빌드 없이 그 버전으로 롤백된다.
 - PR에서는 test 잡만 돈다.
 - 서버가 꺼져 있을 때 배포가 실패하면 수동으로 다시 실행한다. 재시도 로직은 두지 않는다.
