@@ -7,7 +7,10 @@
     <p th:replace="~{fragments :: unpriced(${unpriced})}"></p>
     <p th:replace="~{fragments :: asOf}"></p>
     <dl class="tiles">
+      <div><dt>총자산 <small>평가액 + 예수금</small></dt><dd th:text="${@fmt.money(totalAssets)}"></dd></div>
       <div><dt>총평가액</dt><dd th:text="${@fmt.money(total.marketValue())}"></dd></div>
+      <div><dt>예수금</dt><dd th:text="${@fmt.money(balanceKrw)}"></dd>
+        <dd class="hint">원화 [[${@fmt.money(balance.krw())}]] · 달러 [[${@fmt.money(balance.usd())}]]</dd></div>
       <div><dt>총손익</dt>
         <dd th:text="${@fmt.signed(totalProfit)}" th:classappend="${@fmt.tone(totalProfit)}"></dd></div>
       <div><dt>수익률</dt><dd th:text="${@fmt.percent(returnRate)}"></dd></div>

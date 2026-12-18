@@ -14,10 +14,12 @@ import static org.assertj.core.api.Assertions.entry;
 
 import com.yeunsuk.ledger.core.model.DividendReport;
 import com.yeunsuk.ledger.core.model.DividendSummary;
+import com.yeunsuk.ledger.core.model.DividendYear;
 import com.yeunsuk.ledger.core.model.Holding;
 import com.yeunsuk.ledger.core.model.Transaction;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.Year;
 import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,30 @@ class DividendAnalyzerTest {
                 entry(SAMSUNG, krw("4230")), entry(JNJ, krw("24650")));
         assertThat(report.totalKrw()).isEqualTo(krw("40780"));
         assertThat(report.lastYearKrw()).isEqualTo(krw("28880"));
+    }
+
+    @Test
+    void 연도별로_세전과_원천징수를_나눈다() {
+        DividendReport report = analyzer.analyze(TRANSACTIONS, HOLDINGS, AS_OF);
+
+        // 2025 세금: JNJ 1.5 × 1400 + 3 × 1450 = 6,450, 삼성전자 770
+        DividendYear year = report.yearly().get(Year.of(2025));
+        assertThat(year.netKrw()).isEqualTo(krw("40780"));
+        assertThat(year.taxKrw()).isEqualTo(krw("7220"));
+        assertThat(year.grossKrw()).isEqualTo(krw("48000"));
+        assertThat(year.hasEstimate()).isFalse();
+    }
+
+    @Test
+    void 세금이_없는_미국_배당은_원천징수_15퍼센트로_추정한다() {
+        // 증권사 파일처럼 세후 8.5만 있다. 8.5 × 1400 = 11,900, 추정 세금 11,900 × 15 ÷ 85 = 2,100
+        DividendYear year = analyzer.analyze(List.of(dividend(1, MAIN, "2025-01-10", JNJ, "8.5", "0", "1400")),
+                HOLDINGS, AS_OF).yearly().get(Year.of(2025));
+
+        assertThat(year.hasEstimate()).isTrue();
+        assertThat(year.estimatedTaxKrw().amount().setScale(0, RoundingMode.HALF_UP)).isEqualByComparingTo("2100");
+        assertThat(year.grossKrw().amount().setScale(0, RoundingMode.HALF_UP)).isEqualByComparingTo("14000");
+        assertThat(year.netKrw()).isEqualTo(krw("11900"));
     }
 
     @Test

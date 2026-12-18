@@ -54,6 +54,19 @@ class JdbcCashFlowRepository implements CashFlowRepository {
     }
 
     @Override
+    public int fillInterestUsd(long accountId, String sourceKey, BigDecimal usd) {
+        return jdbc.sql("""
+                        UPDATE cash_flow SET usd = :usd
+                        WHERE account_id = :accountId AND source_key = :sourceKey
+                          AND type = 'INTEREST' AND CAST(usd AS REAL) = 0
+                        """)
+                .param("usd", usd.toPlainString())
+                .param("accountId", accountId)
+                .param("sourceKey", sourceKey)
+                .update();
+    }
+
+    @Override
     public int deleteByImportBatch(long importBatchId) {
         return jdbc.sql("DELETE FROM cash_flow WHERE import_batch_id = :batchId")
                 .param("batchId", importBatchId).update();

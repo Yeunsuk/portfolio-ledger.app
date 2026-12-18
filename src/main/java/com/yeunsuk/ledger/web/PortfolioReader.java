@@ -1,8 +1,10 @@
 package com.yeunsuk.ledger.web;
 
+import com.yeunsuk.ledger.core.calc.CashBalanceCalculator;
 import com.yeunsuk.ledger.core.calc.CashFlowAnalyzer;
 import com.yeunsuk.ledger.core.calc.DividendAnalyzer;
 import com.yeunsuk.ledger.core.calc.PortfolioCalculator;
+import com.yeunsuk.ledger.core.model.CashBalance;
 import com.yeunsuk.ledger.core.model.CashReport;
 import com.yeunsuk.ledger.core.model.Holding;
 import com.yeunsuk.ledger.core.model.InstrumentKey;
@@ -16,8 +18,10 @@ import com.yeunsuk.ledger.core.port.AccountRepository;
 import com.yeunsuk.ledger.core.port.CashFlowRepository;
 import com.yeunsuk.ledger.core.port.MarketQuotesProvider;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /** 원장을 읽어 화면에 필요한 계산 결과를 만든다. 결과는 저장하지 않고 요청마다 다시 계산한다. */
@@ -29,6 +33,7 @@ class PortfolioReader {
     private final CashFlowRepository cashFlows;
     private final MarketQuotesProvider market;
     private final CashFlowAnalyzer cashFlowAnalyzer = new CashFlowAnalyzer();
+    private final CashBalanceCalculator balanceCalculator = new CashBalanceCalculator();
     private final PortfolioCalculator calculator = new PortfolioCalculator();
     private final DividendAnalyzer dividendAnalyzer = new DividendAnalyzer();
 
@@ -51,6 +56,15 @@ class PortfolioReader {
         LocalDate today = LocalDate.now();
         return new PortfolioView(portfolio, dividendAnalyzer.analyze(ledger, holdings, today),
                 cashReport(), quotes, today);
+    }
+
+    /** 오늘까지의 원장으로 계산한 모든 계좌의 예수금. */
+    CashBalance cashBalance() {
+        return balanceCalculator.balance(transactions.findAll(), cashFlows.findAll(), LocalDate.now());
+    }
+
+    Optional<BigDecimal> usdRate() {
+        return market.current().snapshot().fxRateOf(Market.US.currency());
     }
 
     CashReport cashReport() {

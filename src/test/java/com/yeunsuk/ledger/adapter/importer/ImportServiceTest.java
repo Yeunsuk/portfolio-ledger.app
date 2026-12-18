@@ -9,17 +9,23 @@ import com.yeunsuk.ledger.core.model.Market;
 import com.yeunsuk.ledger.core.model.MarketSnapshot;
 import com.yeunsuk.ledger.core.model.Position;
 import com.yeunsuk.ledger.core.model.Transaction;
+import com.yeunsuk.ledger.core.model.FxRate;
+import com.yeunsuk.ledger.core.model.QuoteSource;
 import com.yeunsuk.ledger.core.port.AccountRepository;
+import com.yeunsuk.ledger.core.port.FxRateRepository;
 import com.yeunsuk.ledger.core.port.ImportBatchRepository;
 import com.yeunsuk.ledger.core.port.TransactionRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -52,7 +58,7 @@ class ImportServiceTest {
         ImportPreview again = preview(file);
 
         assertThat(again.count(Status.DUPLICATE)).isEqualTo(4);
-        assertThat(imports.confirm(again)).isEqualTo(new ImportResult(Optional.empty(), 0, 4, 0));
+        assertThat(imports.confirm(again)).isEqualTo(new ImportResult(Optional.empty(), 0, 4, 0, 0));
         assertThat(transactions.findAll()).hasSize(4);
         assertThat(batches.findAll()).hasSize(1);
     }
@@ -140,6 +146,47 @@ class ImportServiceTest {
         // 700,100 × 2, 501 × 1300
         assertThat(positions).extracting(position -> position.holding().costKrw().toString())
                 .containsExactly("1400200 KRW", "651300 KRW");
+    }
+
+    private static final String NAMUH_HEADER = "거래일자,종목한글명,종목코드,거래수량,거래단가,거래금액,정산금액,거래후예수금,"
+            + "거래후잔고수량,이자금액,거래발생수수료,세금합계,상대고객성명,적요코드한글약명,의뢰인성명,거래후외화예수금,실거래일자\n";
+    // 최신 거래가 위. 입금 700,000 → 환전 667,000원으로 $500.45 → 달러 이용료 $0.31 (세금 60원은 예수금에서 빠지지 않는다)
+    private static final String NAMUH = NAMUH_HEADER
+            + "20240314,,,0,0,0.31,0.31,0,0,0,0,60,,외화예탁금이용료,,500.76,20240314\n"
+            + "20240304,,,0,0,667000,500.45,33000,0,0,0,0,,외화매수,,500.45,20240304\n"
+            + "20240304,,,0,0,700000,700000,700000,0,0,0,0,가짜,이체입금,가짜,0,20240304\n";
+
+    @Autowired
+    private FxRateRepository fxRates;
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Test
+    void 나무_파일의_예수금과_계산한_예수금을_비교한다() {
+        fxRates.save(new FxRate("USD", LocalDate.of(2024, 3, 14), new BigDecimal("1310"), QuoteSource.MANUAL,
+                Instant.now()));
+        ImportPreview preview = namuh(NAMUH);
+
+        assertThat(imports.balanceChecks(preview)).allMatch(BalanceCheck::matches)
+                .extracting(check -> check.calculated().toString())
+                .containsExactlyInAnyOrder("33000 KRW", "500.76 USD");
+    }
+
+    @Test
+    void 달러_금액이_빠진_예전_이용료는_다시_가져오면_채운다() {
+        fxRates.save(new FxRate("USD", LocalDate.of(2024, 3, 14), new BigDecimal("1310"), QuoteSource.MANUAL,
+                Instant.now()));
+        imports.confirm(namuh(NAMUH));
+        jdbc.sql("UPDATE cash_flow SET usd = '0' WHERE type = 'INTEREST'").update();
+
+        assertThat(imports.confirm(namuh(NAMUH)).repaired()).isEqualTo(1);
+        assertThat(imports.confirm(namuh(NAMUH)).repaired()).isZero();
+        assertThat(jdbc.sql("SELECT usd FROM cash_flow WHERE type = 'INTEREST'").query(String.class).single())
+                .isEqualTo("0.31");
+    }
+
+    private ImportPreview namuh(String csv) {
+        return imports.preview(accounts.getDefault().id(), "namuh.csv", csv.getBytes(StandardCharsets.UTF_8));
     }
 
     private ImportResult upload(String csv) {

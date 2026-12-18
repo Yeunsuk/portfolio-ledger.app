@@ -7,6 +7,7 @@ import com.yeunsuk.ledger.adapter.input.TransactionText;
 import com.yeunsuk.ledger.core.model.CashFlow;
 import com.yeunsuk.ledger.core.model.CashFlowType;
 import com.yeunsuk.ledger.core.model.Market;
+import com.yeunsuk.ledger.core.model.Money;
 import com.yeunsuk.ledger.core.model.Transaction;
 import com.yeunsuk.ledger.core.model.TransactionSource;
 import com.yeunsuk.ledger.core.model.TransactionType;
@@ -16,6 +17,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +42,8 @@ class NamuhCsvParser {
     private static final String SETTLED = "정산금액";
     private static final String FEE = "거래발생수수료";
     private static final String TAX = "세금합계";
+    private static final String KRW_BALANCE = "거래후예수금";
+    private static final String USD_BALANCE = "거래후외화예수금";
 
     private static final List<String> REQUIRED =
             List.of(DATE, ACTUAL_DATE, KIND, NAME, CODE, QUANTITY, PRICE, AMOUNT, SETTLED, FEE, TAX);
@@ -95,6 +99,48 @@ class NamuhCsvParser {
 
     static boolean accepts(CsvFile file) {
         return file.header().contains(KIND);
+    }
+
+    /**
+     * 통화마다 그 통화가 움직인 마지막 행의 예수금. 달러가 움직인 행의 원화 예수금 칸은 늘 0이라
+     * 행 종류로 어느 칸을 믿을지 정한다. 예수금 열이 없거나 모르는 종류뿐이면 빈 목록이다.
+     */
+    static List<StatedBalance> statedBalances(CsvFile file) {
+        if (!file.header().contains(KRW_BALANCE) || !file.header().contains(USD_BALANCE)) {
+            return List.of();
+        }
+        Map<String, StatedBalance> last = new LinkedHashMap<>();
+        for (CSVRecord record : oldestFirst(file.records())) {
+            if (!record.isConsistent()) {
+                continue;
+            }
+            try {
+                String kind = record.get(KIND);
+                LocalDate date = date(record, DATE);
+                if (movesKrw(kind)) {
+                    last.put(Money.KRW, new StatedBalance(date, Money.KRW, number(record, KRW_BALANCE)));
+                }
+                if (movesUsd(kind)) {
+                    String usd = Market.US.currency();
+                    last.put(usd, new StatedBalance(date, usd, number(record, USD_BALANCE)));
+                }
+            } catch (IllegalArgumentException e) {
+                // 읽지 못하는 행은 미리보기에서 "알 수 없음"으로 보여 준다. 대조에는 쓰지 않는다
+            }
+        }
+        return List.copyOf(last.values());
+    }
+
+    private static boolean movesKrw(String kind) {
+        Kind trade = TRADES.get(kind);
+        return trade != null ? trade.market() == Market.KR
+                : CASH_FLOWS.containsKey(kind) && !USD_INTEREST.equals(kind);
+    }
+
+    private static boolean movesUsd(String kind) {
+        Kind trade = TRADES.get(kind);
+        return trade != null ? trade.market() == Market.US
+                : CASH_FLOWS.get(kind) == CashFlowType.EXCHANGE || USD_INTEREST.equals(kind);
     }
 
     /** @return 오래된 거래부터. 원장은 같은 날 거래를 저장한 순서대로 계산한다 */
@@ -250,7 +296,7 @@ class NamuhCsvParser {
         BigDecimal rate = fxRates.rateOn(Market.US.currency(), date)
                 .orElseThrow(() -> new MissingInfoException(List.of(new MissingInfo.FxRate(date))));
         BigDecimal krw = usd.multiply(rate).setScale(0, RoundingMode.HALF_UP);
-        return new CashFlow(0, accountId, date, CashFlowType.INTEREST, krw, number(record, TAX), BigDecimal.ZERO, "");
+        return new CashFlow(0, accountId, date, CashFlowType.INTEREST, krw, number(record, TAX), usd, "");
     }
 
     /** 원 단위로 잘린 금액으로 나눈 값이라 소수 둘째 자리까지만 쓴다. */

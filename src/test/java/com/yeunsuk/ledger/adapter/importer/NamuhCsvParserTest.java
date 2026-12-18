@@ -212,7 +212,18 @@ class NamuhCsvParserTest {
         assertThat(interest.type()).isEqualTo(CashFlowType.INTEREST);
         assertThat(interest.amountKrw()).isEqualByComparingTo("406"); // 0.31 × 1,310
         assertThat(interest.taxKrw()).isEqualByComparingTo("60");
-        assertThat(interest.usd()).isEqualByComparingTo("0");
+        assertThat(interest.usd()).isEqualByComparingTo("0.31"); // 예수금은 달러로 는다
+    }
+
+    @Test
+    void 통화마다_그_통화가_움직인_마지막_행의_예수금을_읽는다() {
+        // 달러가 움직인 행의 원화 예수금 칸은 0이므로 쓰지 않는다
+        List<StatedBalance> balances = NamuhCsvParser.statedBalances(
+                CsvFile.read((HEADER + DIVIDEND + BUY + EXCHANGE + DEPOSIT).getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(balances).containsExactlyInAnyOrder(
+                new StatedBalance(LocalDate.of(2024, 3, 4), "KRW", new BigDecimal("100")),
+                new StatedBalance(LocalDate.of(2024, 3, 14), "USD", new BigDecimal("9")));
     }
 
     @Test

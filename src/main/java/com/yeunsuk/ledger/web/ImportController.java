@@ -106,6 +106,7 @@ class ImportController {
         model.addAttribute("duplicateCount", pending.preview().count(Status.DUPLICATE));
         model.addAttribute("unknownCount", pending.preview().count(Status.UNKNOWN));
         model.addAttribute("skippedCount", pending.preview().count(Status.SKIPPED));
+        model.addAttribute("balanceChecks", imports.balanceChecks(pending.preview()));
         List<MissingInfo> missing = pending.preview().missing();
         model.addAttribute("missingTickers", missing.stream().filter(MissingInfo.Ticker.class::isInstance).toList());
         model.addAttribute("missingFxRates", missing.stream().filter(MissingInfo.FxRate.class::isInstance).toList());
@@ -168,8 +169,16 @@ class ImportController {
         }
         ImportResult result = imports.confirm(pending.preview());
         session.removeAttribute(PENDING);
-        redirect.addFlashAttribute("notice", "%d건을 저장했습니다. 중복 %d건, 알 수 없음 %d건은 저장하지 않았습니다."
-                .formatted(result.saved(), result.duplicate(), result.unknown()));
+        String notice = "%d건을 저장했습니다. 중복 %d건, 알 수 없음 %d건은 저장하지 않았습니다."
+                .formatted(result.saved(), result.duplicate(), result.unknown());
+        long skipped = pending.preview().count(Status.SKIPPED);
+        if (skipped > 0) {
+            notice += " 저장할 것이 없는 %d건은 건너뛰었습니다.".formatted(skipped);
+        }
+        if (result.repaired() > 0) {
+            notice += " 이미 있던 달러 예탁금이용료 %d건에 달러 금액을 채웠습니다.".formatted(result.repaired());
+        }
+        redirect.addFlashAttribute("notice", notice);
         return "redirect:/import";
     }
 
