@@ -106,6 +106,7 @@ class ImportController {
         model.addAttribute("duplicateCount", pending.preview().count(Status.DUPLICATE));
         model.addAttribute("unknownCount", pending.preview().count(Status.UNKNOWN));
         model.addAttribute("skippedCount", pending.preview().count(Status.SKIPPED));
+        model.addAttribute("repairCount", imports.repairCount(pending.preview()));
         model.addAttribute("balanceChecks", imports.balanceChecks(pending.preview()));
         List<MissingInfo> missing = pending.preview().missing();
         model.addAttribute("missingTickers", missing.stream().filter(MissingInfo.Ticker.class::isInstance).toList());

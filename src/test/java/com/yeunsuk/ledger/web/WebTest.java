@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,6 +39,8 @@ class WebTest {
     private TransactionRepository transactions;
     @Autowired
     private AccountRepository accounts;
+    @Autowired
+    private JdbcClient jdbc;
 
     @ParameterizedTest
     @ValueSource(strings = {"/", "/holdings", "/dividends", "/transactions", "/transactions/new", "/import", "/settings", "/cash"})
@@ -253,6 +256,29 @@ class WebTest {
     private String preview(MockHttpSession session) throws Exception {
         return mvc.perform(get("/import/preview").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void 신규가_없어도_달러_이용료를_채울_수_있으면_저장할_수_있다() throws Exception {
+        saveFx("2024-03-14", "1310");
+        String csv = """
+                거래일자,종목한글명,종목코드,거래수량,거래단가,거래금액,정산금액,거래후예수금,거래후잔고수량,이자금액,거래발생수수료,세금합계,상대고객성명,적요코드한글약명,의뢰인성명,거래후외화예수금,실거래일자
+                20240314,,,0,0,0.31,0.31,0,0,0,0,60,,외화예탁금이용료,,0.31,20240314
+                """;
+        MockHttpSession session = new MockHttpSession();
+        upload(csv, session);
+        mvc.perform(post("/import/confirm").session(session).param("token", token(preview(session))));
+        jdbc.sql("UPDATE cash_flow SET usd = '0'").update(); // 달러 금액을 저장하기 전 버전의 행
+
+        upload(csv, session);
+        String again = preview(session);
+        assertThat(again).contains("신규 0건", "달러 이용료 1건 채우기", "일치").doesNotContain("disabled");
+        mvc.perform(post("/import/confirm").session(session).param("token", token(again)))
+                .andExpect(redirectedUrl("/import"));
+        assertThat(jdbc.sql("SELECT usd FROM cash_flow").query(String.class).single()).isEqualTo("0.31");
+
+        upload(csv, session);
+        assertThat(preview(session)).contains("신규 0건 저장", "disabled"); // 채울 것이 없으면 다시 막힌다
     }
 
     private static String token(String preview) {
